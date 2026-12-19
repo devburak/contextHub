@@ -84,14 +84,14 @@ function DomainSettings({ tenantId }) {
   if (!state.eligible && !state.hostname) return <p>{t('mediaDomain.paid')}</p>
   return <section className="max-w-3xl space-y-5 rounded-lg border bg-white p-6">
     {state.hostname ? <>
-      <div><h2 className="text-lg font-semibold">{state.hostname}</h2>
+      <div><h2 className="text-lg font-semibold">{state.hostname}{state.prefix && `/${state.prefix}/`}</h2>
         <p className="mt-1 text-sm text-gray-600">{t('mediaDomain.' + state.phase)}</p></div>
-      {state.phase !== 'active' && <p className="text-sm">{t('mediaDomain.instructions')}</p>}
+      {!state.prefix && state.phase !== 'active' && <p className="text-sm">{t('mediaDomain.instructions')}</p>}
       {state.cloudflareConnect && <button type="button" disabled={busy} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => change('cloudflare')}>{t('mediaDomain.connectCloudflare')}</button>}
-      <DnsRecords records={state.records} hostname={state.hostname} />
+      {state.records.length > 0 && <DnsRecords records={state.records} hostname={state.hostname} />}
       <div className="flex flex-wrap gap-2">
-        {state.eligible && state.phase !== 'active' && state.phase !== 'removing' && <button className={button} disabled={busy} onClick={() => change('verify')}>{t('mediaDomain.verify')}</button>}
-        {state.eligible && <button className={button} disabled={busy} onClick={() => change('email')}>{t('mediaDomain.email')}</button>}
+        {state.eligible && !state.prefix && state.phase !== 'active' && state.phase !== 'removing' && <button className={button} disabled={busy} onClick={() => change('verify')}>{t('mediaDomain.verify')}</button>}
+        {state.eligible && !state.prefix && <button className={button} disabled={busy} onClick={() => change('email')}>{t('mediaDomain.email')}</button>}
         <button className={button} disabled={busy} onClick={() => { if (window.confirm(t('mediaDomain.confirm'))) change('remove') }}>{t('mediaDomain.remove')}</button>
       </div>
     </> : <form className="space-y-3" onSubmit={e => { e.preventDefault(); change('start') }}>

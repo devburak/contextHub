@@ -4,7 +4,7 @@ const { isIP } = require('node:net');
 const { Tenant, User, Membership } = require('@contexthub/common');
 const { sendNotificationEmail } = require('../utils/mailUtils');
 const { eligible } = require('./mediaPresentation');
-const { problem, provision, disconnect } = require('./mediaDomainCloudflare');
+const { problem, provision, provisionSharedPath, disconnect } = require('./mediaDomainCloudflare');
 const { purgeTenantCache } = require('./edgeCachePurgeService');
 
 const target = 'media-domains.ctxhub.net';
@@ -23,7 +23,7 @@ function normalizeHost(value) {
 function describe(tenant) {
   const d = tenant.mediaDomain;
   return { eligible: eligible(tenant), hostname: d?.hostname || null, activeHostname: tenant.mediaHostname || null,
-    phase: d?.phase || 'none', records: d ? [
+    prefix: d?.prefix || null, phase: d?.phase || 'none', records: d && !d.parentTenantId ? [
       { type: 'CNAME', name: d.hostname, value: target },
       ...(d.dnsRecords || []),
       ...(d.proof ? [{ type: 'TXT', name: '_ctxhub-media.' + d.hostname, value: d.proof }] : []),
@@ -68,6 +68,50 @@ async function purge(id) {
   try { await purgeTenantCache(id); } catch { console.warn('[media domains] Tenant cache purge failed', String(id)); }
 }
 
+async function removeBinding(tenant) {
+  const id = tenant._id;
+  const domain = tenant.mediaDomain;
+  await Tenant.updateOne({ _id: id }, { $unset: { mediaHostname: 1 }, $set: { 'mediaDomain.phase': 'removing' } });
+  await purge(id);
+  if (!domain.parentTenantId) {
+    const children = await Tenant.find({ 'mediaDomain.parentTenantId': String(id) }).select(fields).lean();
+    for (const child of children) await removeBinding(child);
+  }
+  await disconnect(tenant);
+  if (domain.parentTenantId) await Tenant.updateOne({ _id: domain.parentTenantId, 'mediaDomain.hostname': domain.hostname },
+    { $pull: { 'mediaDomain.reservedPrefixes': domain.prefix } });
+  await Tenant.updateOne({ _id: id }, { $unset: { mediaDomain: 1 } });
+}
+
+// Operator-only delegation. Both tenant IDs and a known existing object are
+// required; owners cannot claim a path on somebody else's hostname via the API.
+async function shareMediaPath(parentId, childId, prefix, verifyOrigin) {
+  if (String(parentId) === String(childId) || !/^[a-z][a-z0-9-]{0,62}$/.test(prefix) || typeof verifyOrigin !== 'function') {
+    throw problem(400, 'Geçersiz medya yolu.');
+  }
+  return exclusive(async () => {
+    const [parent, child] = await Promise.all([load(parentId), load(childId)]);
+    const host = parent?.mediaHostname;
+    if (!eligible(parent) || !eligible(child) || !host || parent.mediaDomain?.phase !== 'active' || parent.mediaDomain.parentTenantId
+      || !/^[a-z0-9_-]+$/i.test(child.slug)) throw problem(409, 'Paylaşım için etkin iki varlık ve doğrulanmış bir kök alan adı gerekir.');
+    const binding = { hostname: host, prefix, parentTenantId: String(parentId), phase: 'mounting' };
+    if (child.mediaDomain && (child.mediaDomain.parentTenantId !== binding.parentTenantId || child.mediaDomain.prefix !== prefix
+      || child.mediaDomain.hostname !== host || child.mediaDomain.phase === 'removing')) throw problem(409, 'Varlığın başka bir bağlantısı var.');
+    if (await Tenant.exists({ _id: { $ne: childId }, 'mediaDomain.hostname': host, 'mediaDomain.prefix': prefix })) {
+      throw problem(409, 'Medya yolu başka bir varlığa bağlı.');
+    }
+    if (!child.mediaDomain) await Tenant.updateOne({ _id: childId }, { $set: { mediaDomain: binding } });
+    await Tenant.updateOne({ _id: parentId }, { $addToSet: { 'mediaDomain.reservedPrefixes': prefix } });
+    await provisionSharedPath(child, host, prefix);
+    await verifyOrigin();
+    const result = await Tenant.updateOne({ _id: childId, plan: child.plan, status: 'active', 'mediaDomain.parentTenantId': String(parentId) },
+      { $set: { mediaHostname: host, 'mediaDomain.phase': 'active' } });
+    if (!result.matchedCount) throw problem(409, 'Varlığın aboneliği değişti.');
+    await Promise.all([purge(parentId), purge(childId)]);
+    return describe(await load(childId));
+  });
+}
+
 async function change(id, action, value) {
   return exclusive(async () => {
     const tenant = await load(id);
@@ -85,11 +129,12 @@ async function change(id, action, value) {
         hostname, proof: 'ctxhub-' + randomBytes(24).toString('hex'), phase: 'dns',
       } } });
     } else if (action === 'remove' && d) {
-      await Tenant.updateOne({ _id: id }, { $unset: { mediaHostname: 1 }, $set: { 'mediaDomain.phase': 'removing' } });
-      await purge(id);
-      await disconnect(tenant);
-      await Tenant.updateOne({ _id: id }, { $unset: { mediaDomain: 1 } });
+      if (action === 'remove' && eligible(tenant) && d.reservedPrefixes?.length && d.phase !== 'removing') {
+        throw problem(409, 'Bu alan adını kullanan alt yolları önce ilgili varlıklardan kaldırın.');
+      }
+      await removeBinding(tenant);
     } else if (action === 'verify') {
+      if (d?.parentTenantId) return describe(tenant);
       if (!d || d.phase === 'removing') throw problem(409, 'Önce alan adı bağlantısını hazırlayın.');
       if (tenant.mediaHostname === d.hostname) return describe(tenant);
       await verifyDns(d);
@@ -115,7 +160,7 @@ async function change(id, action, value) {
 
 async function emailInstructions(id) {
   const tenant = await load(id);
-  if (!eligible(tenant) || !tenant.mediaDomain) throw problem(403, 'Önce ücretli bir varlık için alan adı ekleyin.');
+  if (!eligible(tenant) || !tenant.mediaDomain || tenant.mediaDomain.parentTenantId) throw problem(403, 'Önce ücretli bir varlık için alan adı ekleyin.');
   const last = new Date(Date.now() - 5 * 60000);
   const claimed = await Tenant.updateOne({ _id: id, 'mediaDomain.hostname': tenant.mediaDomain.hostname,
     $or: [{ 'mediaDomain.mailAt': { $exists: false } }, { 'mediaDomain.mailAt': { $lte: last } }] },
@@ -144,4 +189,4 @@ async function reconcile() {
     try { await change(row._id, 'reconcile'); } catch (err) { if (err.statusCode !== 409) console.warn('[media domains] Cleanup pending', String(row._id)); }
   }
 }
-module.exports = { load, describe, change, emailInstructions, reconcile, normalizeHost, verifyDns };
+module.exports = { shareMediaPath, load, describe, change, emailInstructions, reconcile, normalizeHost, verifyDns };

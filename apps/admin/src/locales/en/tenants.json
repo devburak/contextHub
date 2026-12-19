@@ -1,4 +1,5 @@
 {
+  "mediaDomain.mounting": "The shared media path is being configured.",
   "mediaDomain.connectCloudflare": "Connect with Cloudflare",
   "mediaDomain.copy": "Copy",
   "mediaDomain.copyField": "Copy {{field}} for {{record}}",

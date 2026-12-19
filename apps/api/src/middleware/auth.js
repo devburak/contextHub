@@ -1,6 +1,7 @@
 const { User, Membership, Tenant, rbac, ApiToken } = require('@contexthub/common');
 const roleService = require('../services/roleService');
 const crypto = require('crypto');
+const { mediaTenantFields, canonicalizeMediaInput } = require('../services/mediaPresentation');
 const tenantContextStore = require('@contexthub/common/src/tenantContext');
 const { checkRequestLimit } = require('./requestLimitGuard');
 const tokenBlacklist = require('../services/tokenBlacklist');
@@ -33,7 +34,7 @@ const isApiTokenHeader = (authHeader) =>
 const DELETED_TENANT_STATUSES = new Set(['deletion_pending', 'deleted']);
 
 async function ensureTenantAvailable(tenantId, request, reply, { apiToken = false } = {}) {
-  const tenant = await Tenant.findById(tenantId).select('status slug plan +mediaHostname').lean();
+  const tenant = await Tenant.findById(tenantId).select(mediaTenantFields).lean();
   if (!tenant) {
     reply.code(404).send({ error: 'TenantNotFound', message: 'Tenant does not exist' });
     return false;
@@ -51,7 +52,7 @@ async function ensureTenantAvailable(tenantId, request, reply, { apiToken = fals
     return false;
   }
   request.tenant = tenant;
-  require('../services/mediaPresentation').canonicalizeMediaInput(request, tenant);
+  canonicalizeMediaInput(request, tenant);
   return true;
 }
 

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { rewriteMedia, canonicalizeMediaInput } = require('./mediaPresentation');
 const { normalizeHost, verifyDns } = require('./mediaDomains');
-const { provision } = require('./mediaDomainCloudflare');
+const { provision, disconnect, provisionSharedPath } = require('./mediaDomainCloudflare');
 const tenant = { _id: '1234', status: 'active', plan: 'pro', slug: 'sandbox', mediaHostname: 'media.customer.test' };
 const source = 'https://media.ctxhub.net/sandbox/2026/a.jpg';
 const branded = 'https://media.customer.test/2026/a.jpg';
@@ -18,6 +18,43 @@ describe('tenant media domains', () => {
     const req = { routeOptions: { url: '/api/contents' }, body: presented };
     canonicalizeMediaInput(req, tenant);
     expect(req.body).toEqual(data);
+  });
+  it('round trips the shared prefix and preserves another tenant’s links when the parent saves', () => {
+    vi.stubEnv('R2_PUBLIC_DOMAIN', 'https://media.ctxhub.net');
+    const child = { ...tenant, mediaDomain: { prefix: 'en' } };
+    const parent = { ...tenant, slug: 'primary', mediaDomain: { reservedPrefixes: ['en'] } };
+    const english = 'https://media.customer.test/en/2026/a.jpg';
+    expect(rewriteMedia(source, child)).toBe(english);
+    const req = { routeOptions: { url: '/api/contents' }, body: { url: english } };
+    canonicalizeMediaInput(req, parent);
+    expect(req.body.url).toBe(english);
+    canonicalizeMediaInput(req, child);
+    expect(req.body.url).toBe(source);
+    const rootKey = 'https://media.ctxhub.net/primary/en/file.jpg';
+    expect(rewriteMedia(rootKey, parent)).toBe(rootKey);
+  });
+  it('adds and removes just the path rules when a shared connection is detached', async () => {
+    vi.stubEnv('CF_MEDIA_DOMAIN_TOKEN', 'test'); vi.stubEnv('CF_ZONE_ID', 'test'); vi.stubEnv('R2_PUBLIC_DOMAIN', 'https://media.ctxhub.net');
+    const parent = { id: 'parent', description: 'Parent rule', expression: 'http.host eq "media.customer.test"' };
+    let rules = [parent], rewrites = [parent];
+    vi.stubGlobal('fetch', async (url, opts) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/entrypoint')) return Response.json({ result: {id: 'set', rules: rewrites} });
+      if (path.endsWith('/cloud_connector/rules')) {
+        if (opts.method === 'PUT') rules = JSON.parse(opts.body);
+        return Response.json({result: rules});
+      }
+      if (path.endsWith('/set/rules') && opts.method === 'POST') rewrites.push({...JSON.parse(opts.body), id:'child'});
+      else if (path.endsWith('/set/rules/child') && opts.method === 'DELETE') rewrites = rewrites.filter(r => r.id !== 'child');
+      else throw new Error('Unexpected Cloudflare call ' + path);
+      return Response.json({result: {}});
+    });
+    await provisionSharedPath(tenant, tenant.mediaHostname, 'en');
+    expect(rewrites[1].action_parameters.uri.path.expression).toBe('wildcard_replace(http.request.uri.path, "/en/*", "/sandbox/${1}")');
+    expect(rules[1].expression).toContain('"/sandbox/"');
+    await disconnect({...tenant, mediaDomain:{ hostname:tenant.mediaHostname, parentTenantId:'parent' }});
+    expect(rules).toEqual([parent]);
+    expect(rewrites).toEqual([parent]);
   });
   it('preserves other tenant URLs, signing endpoints, external URLs, and free plans', () => {
     const unchanged = ['https://media.ctxhub.net/other/2026/a.jpg','https://elsewhere.test/a.jpg',

@@ -23,6 +23,41 @@ const connectors = '/cloud_connector/rules';
 const hostnamePath = '/custom_hostnames';
 const ssl = { method: 'txt', type: 'dv', settings: { min_tls_version: '1.2' } };
 
+async function ensureRules(name, rewrite, connector) {
+  const ruleset = await cf(phase);
+  const existing = ruleset.rules?.find(r => r.ref === name);
+  if (!existing) await cf('/rulesets/' + ruleset.id + '/rules', 'POST', rewrite);
+  else if (!existing.enabled || existing.expression !== rewrite.expression ||
+    existing.action_parameters?.uri?.path?.expression !== rewrite.action_parameters.uri.path.expression) {
+    throw problem(409, 'Cloudflare yol kuralı beklenen yapılandırmayla uyuşmuyor.');
+  }
+
+  const rules = await cf(connectors);
+  const old = rules.find(r => r.description === name);
+  if (!old) await cf(connectors, 'PUT', [...rules, connector]);
+  else if (!old.enabled || old.expression !== connector.expression || old.provider !== connector.provider || old.parameters?.host !== connector.parameters.host) {
+    throw problem(409, 'Cloud Connector kuralı beklenen yapılandırmayla uyuşmuyor.');
+  }
+}
+
+// Append after the parent rewrite. Cloudflare evaluates matches against the
+// original path; the last matching URL rewrite supplies the origin path.
+async function provisionSharedPath(tenant, hostname, prefix) {
+  const name = 'ctxhub_media_' + tenant._id;
+  const read = 'http.host eq ' + JSON.stringify(hostname) + ' and http.request.method in {"GET" "HEAD"}';
+  const original = JSON.stringify('/' + prefix + '/');
+  const stored = JSON.stringify('/' + tenant.slug + '/');
+  const rewrite = { ref: name, description: name, enabled: true, action: 'rewrite',
+    expression: '(' + read + ' and starts_with(http.request.uri.path, ' + original + '))',
+    action_parameters: { uri: { path: { expression: 'wildcard_replace(http.request.uri.path, '
+      + JSON.stringify('/' + prefix + '/*') + ', ' + JSON.stringify('/' + tenant.slug + '/${1}') + ')' } } } };
+  const connector = { description: name, enabled: true, provider: 'cloudflare_r2',
+    parameters: { host: new URL(process.env.R2_PUBLIC_DOMAIN).hostname },
+    expression: '(' + read + ' and starts_with(raw.http.request.uri.path, ' + original
+      + ') and starts_with(http.request.uri.path, ' + stored + '))' };
+  await ensureRules(name, rewrite, connector);
+}
+
 async function provision(tenant, save) {
   const domain = tenant.mediaDomain;
   const host = domain.hostname;
@@ -47,20 +82,7 @@ async function provision(tenant, save) {
   if (custom && !domain.createIntent && domain.cfId !== custom.id) throw problem(409, 'Alan adı Cloudflare üzerinde başka bir bağlantıda kayıtlı.');
   if (custom && domain.cfId && domain.cfId !== custom.id) throw problem(409, 'Cloudflare alan adı kaydı değişti.');
   if (!domain.createIntent) await save({ createIntent: true });
-  const ruleset = await cf(phase);
-  const existing = ruleset.rules?.find(r => r.ref === name);
-  if (!existing) await cf('/rulesets/' + ruleset.id + '/rules', 'POST', rewrite);
-  else if (!existing.enabled || existing.expression !== rewrite.expression ||
-    existing.action_parameters?.uri?.path?.expression !== rewrite.action_parameters.uri.path.expression) {
-    throw problem(409, 'Cloudflare yol kuralı beklenen yapılandırmayla uyuşmuyor.');
-  }
-
-  const rules = await cf(connectors);
-  const old = rules.find(r => r.description === name);
-  if (!old) await cf(connectors, 'PUT', [...rules, connector]);
-  else if (!old.enabled || old.expression !== connector.expression || old.provider !== connector.provider || old.parameters?.host !== connector.parameters.host) {
-    throw problem(409, 'Cloud Connector kuralı beklenen yapılandırmayla uyuşmuyor.');
-  }
+  await ensureRules(name, rewrite, connector);
   // Install routing before publishing the hostname. TXT validation lets every
   // request path use the tenant prefix, including unmatched validation paths.
   if (!custom) custom = await cf(hostnamePath, 'POST', { hostname: host, ssl });
@@ -76,17 +98,19 @@ async function provision(tenant, save) {
 
 async function disconnect(tenant) {
   const domain = tenant.mediaDomain;
-  if (!domain?.createIntent && !domain?.cfId) return;
+  if (!domain?.parentTenantId && !domain?.createIntent && !domain?.cfId) return;
   const name = 'ctxhub_media_' + tenant._id;
   const hostTest = 'http.host eq ' + JSON.stringify(domain.hostname);
-  const custom = (await cf(hostnamePath + '?hostname=' + encodeURIComponent(domain.hostname))).find(r => r.hostname === domain.hostname);
-  if (custom && domain.cfId && domain.cfId !== custom.id) throw problem(409, 'Cloudflare alan adı kaydı değişti.');
-  if (custom) await cf(hostnamePath + '/' + custom.id, 'DELETE');
+  if (!domain.parentTenantId) {
+    const custom = (await cf(hostnamePath + '?hostname=' + encodeURIComponent(domain.hostname))).find(r => r.hostname === domain.hostname);
+    if (custom && domain.cfId && domain.cfId !== custom.id) throw problem(409, 'Cloudflare alan adı kaydı değişti.');
+    if (custom) await cf(hostnamePath + '/' + custom.id, 'DELETE');
+  }
   const rules = await cf(connectors);
-  const owned = rule => (rule.description === name || (domain.connectorId && rule.id === domain.connectorId)) && rule.expression.includes(hostTest);
+  const owned = rule => (rule.description === name || (domain.connectorName && rule.description === domain.connectorName) || (domain.connectorId && rule.id === domain.connectorId)) && rule.expression.includes(hostTest);
   if (rules.some(owned)) await cf(connectors, 'PUT', rules.filter(r => !owned(r)));
   const ruleset = await cf(phase);
   const rule = ruleset.rules?.find(r => (r.ref === name || (domain.rewriteId && r.id === domain.rewriteId)) && r.expression.includes(hostTest));
   if (rule) await cf('/rulesets/' + ruleset.id + '/rules/' + rule.id, 'DELETE');
 }
-module.exports = { problem, provision, disconnect };
+module.exports = { problem, provision, provisionSharedPath, disconnect };
