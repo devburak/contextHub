@@ -27,6 +27,9 @@ const tenantSchema = new Schema({
   // === SUBSCRIPTION INFO ===
   
   // Current subscription plan reference
+  mediaHostname: { type: String, select: false },
+  mediaDomain: { type: Schema.Types.Mixed, select: false },
+
   currentPlan: {
     type: Schema.Types.ObjectId,
     ref: 'SubscriptionPlan',

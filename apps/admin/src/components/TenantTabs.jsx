@@ -8,6 +8,7 @@ import { adminPluginTenantTabs } from '../plugins/registry.jsx'
 // anahtarıyla tanımlanır ve render sırasında çözülür.
 const TABS = [
   { id: 'settings', labelKey: 'tenantTabs.settings', to: '/varliklar/ayarlar' },
+  { id: 'media', labelKey: 'tenantTabs.media', to: '/varliklar/medya' },
   { id: 'webhooks', labelKey: 'tenantTabs.webhooks', to: '/varliklar/webhooks' }
 ]
 

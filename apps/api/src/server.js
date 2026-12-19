@@ -143,6 +143,7 @@ async function buildServer(options = {}) {
   // Hata gövdelerindeki `message` alanını istekte çözülen dile göre katalogdan doldurur.
   // Route'lar değişmez; `error` kodu sözleşmenin kalıcı parçası olarak kalır.
   app.addHook('onSend', createErrorLocalizationHook());
+  app.addHook('onSend', require('./services/mediaPresentation').presentMediaUrls);
 
   await app.register(rateLimit, {
     global: true,
@@ -324,6 +325,7 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/users'), { prefix: '/api' });
   await app.register(require('./routes/tenants'), { prefix: '/api' });
   await app.register(require('./routes/tenantInfo'), { prefix: '/api' });
+  await app.register(require('./routes/mediaDomains'), { prefix: '/api' });
   await app.register(require('./routes/tenantSettings'), { prefix: '/api' });
   await app.register(require('./routes/activities'), { prefix: '/api' });
   await app.register(require('./routes/media'), { prefix: '/api' });
