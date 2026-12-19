@@ -1,4 +1,5 @@
 {
+  "mediaDomain.connectCloudflare": "Cloudflare ile bağla",
   "mediaDomain.copy": "Kopyala",
   "mediaDomain.copyField": "{{record}} için {{field}} kopyala",
   "mediaDomain.copied": "Panoya kopyalandı.",

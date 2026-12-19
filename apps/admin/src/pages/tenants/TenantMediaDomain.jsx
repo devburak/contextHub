@@ -68,6 +68,10 @@ function DomainSettings({ tenantId }) {
       return (await apiClient.post(path + '/' + action, {})).data
     },
     onSuccess: (data, action) => {
+      if (action === 'cloudflare') {
+        window.location.assign(data.url)
+        return
+      }
       if (action === 'email') setNotice(t('mediaDomain.sent', { count: data.recipients }))
       else { client.setQueryData(key, data); setHostname(''); setNotice('') }
     },
@@ -83,6 +87,7 @@ function DomainSettings({ tenantId }) {
       <div><h2 className="text-lg font-semibold">{state.hostname}</h2>
         <p className="mt-1 text-sm text-gray-600">{t('mediaDomain.' + state.phase)}</p></div>
       {state.phase !== 'active' && <p className="text-sm">{t('mediaDomain.instructions')}</p>}
+      {state.cloudflareConnect && <button type="button" disabled={busy} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50" onClick={() => change('cloudflare')}>{t('mediaDomain.connectCloudflare')}</button>}
       <DnsRecords records={state.records} hostname={state.hostname} />
       <div className="flex flex-wrap gap-2">
         {state.eligible && state.phase !== 'active' && state.phase !== 'removing' && <button className={button} disabled={busy} onClick={() => change('verify')}>{t('mediaDomain.verify')}</button>}

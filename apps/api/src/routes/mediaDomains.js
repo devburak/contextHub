@@ -1,6 +1,7 @@
 const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
 const { rbac } = require('@contexthub/common');
 const domains = require('../services/mediaDomains');
+const domainConnect = require('../services/mediaDomainConnect');
 
 module.exports = async function mediaDomains(app) {
   app.setErrorHandler((error, request, reply) => {
@@ -16,10 +17,21 @@ module.exports = async function mediaDomains(app) {
     }
   });
   const path = '/tenant-settings/media-domain';
-  app.get(path, async req => domains.describe(await domains.load(req.tenantId)));
+  async function present(tenantId) {
+    const tenant = await domains.load(tenantId);
+    return { ...domains.describe(tenant), cloudflareConnect: Boolean(await domainConnect.available(tenant)) };
+  }
+  app.get(path, async req => present(req.tenantId));
+  app.post(path + '/cloudflare', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return domainConnect.connect(await domains.load(req.tenantId));
+  });
   app.put(path, { schema: { body: { type: 'object', required: ['hostname'], additionalProperties: false,
     properties: { hostname: { type: 'string', minLength: 1, maxLength: 253 } } } } },
-  async req => domains.change(req.tenantId, 'start', req.body.hostname));
+  async req => {
+    await domains.change(req.tenantId, 'start', req.body.hostname);
+    return present(req.tenantId);
+  });
   app.post(path + '/verify', async req => domains.change(req.tenantId, 'verify'));
   app.post(path + '/email', async req => domains.emailInstructions(req.tenantId));
   app.delete(path, async req => domains.change(req.tenantId, 'remove'));

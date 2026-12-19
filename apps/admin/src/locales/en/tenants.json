@@ -1,4 +1,5 @@
 {
+  "mediaDomain.connectCloudflare": "Connect with Cloudflare",
   "mediaDomain.copy": "Copy",
   "mediaDomain.copyField": "Copy {{field}} for {{record}}",
   "mediaDomain.copied": "Copied to clipboard.",
