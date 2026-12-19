@@ -3,6 +3,10 @@ const { rbac } = require('@contexthub/common');
 const domains = require('../services/mediaDomains');
 
 module.exports = async function mediaDomains(app) {
+  app.setErrorHandler((error, request, reply) => {
+    if (!error.mediaDomainCode) throw error;
+    return reply.code(error.statusCode).send({ error: error.mediaDomainCode, message: error.message });
+  });
   app.addHook('preHandler', tenantContext);
   app.addHook('preHandler', authenticate);
   app.addHook('preHandler', requirePermission(rbac.PERMISSIONS.TENANTS_MANAGE));

@@ -1,6 +1,6 @@
 const base = 'https://api.cloudflare.com/client/v4';
-function problem(statusCode, message) {
-  return Object.assign(new Error(message), { statusCode });
+function problem(statusCode, message, mediaDomainCode = 'MediaDomainRequestFailed') {
+  return Object.assign(new Error(message), { statusCode, mediaDomainCode });
 }
 
 async function cf(path, method = 'GET', body) {

@@ -1,4 +1,8 @@
 {
+  "MediaDomainDnsPending": "The expected CNAME and TXT records are not visible yet. Add both records in your domain’s DNS zone and set the CNAME to DNS only.",
+  "MediaDomainCnamePending": "The TXT record is verified. Check the CNAME target and set its proxy status to DNS only.",
+  "MediaDomainTxtPending": "The CNAME is verified. Check the name and value of the TXT record in the table and try again.",
+  "MediaDomainDnsUnavailable": "The DNS server is unavailable. Try again in a few minutes.",
   "AccountDeletionFailed": "The account could not be deleted.",
   "AccountDisabled": "This account has been disabled.",
   "ApiKeyExpired": "The API key has expired.",

@@ -1,4 +1,8 @@
 {
+  "MediaDomainDnsPending": "Tablodaki CNAME ve TXT kayıtları henüz DNS üzerinden doğrulanamadı. Alan adınızın DNS bölgesine iki kaydı da ekleyin ve CNAME için “DNS only” seçin.",
+  "MediaDomainCnamePending": "TXT doğrulandı. CNAME henüz beklenen hedefi göstermiyor. Hedefi kontrol edin ve proxy ayarını “DNS only” yapın.",
+  "MediaDomainTxtPending": "CNAME doğrulandı. Tablodaki TXT kaydının adını ve değerini kontrol edip tekrar deneyin.",
+  "MediaDomainDnsUnavailable": "DNS sunucusuna şu anda ulaşılamıyor. Birkaç dakika sonra tekrar deneyin.",
   "AccountDeletionFailed": "Hesap silinemedi.",
   "AccountDisabled": "Bu hesap devre dışı bırakılmış.",
   "ApiKeyExpired": "API anahtarının süresi dolmuş.",

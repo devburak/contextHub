@@ -30,16 +30,23 @@ function describe(tenant) {
     ] : [] };
 }
 
-async function dnsMatches(domain, resolver = dns) {
-  try {
-    const [cnames, txt] = await Promise.all([
-      resolver.resolveCname(domain.hostname), resolver.resolveTxt('_ctxhub-media.' + domain.hostname),
-    ]);
-    return cnames.some(s => s.toLowerCase().replace(/\.$/, '') === target) && txt.some(row => row.join('') === domain.proof);
-  } catch (e) {
-    if (['ENODATA', 'ESERVFAIL', 'ENOTFOUND', 'ETIMEOUT', 'EREFUSED'].includes(e.code)) return false;
-    throw e;
+async function dnsRecords(lookup) {
+  try { return await lookup; } catch (error) {
+    if (['ENOTFOUND', 'ENODATA'].includes(error.code)) return [];
+    throw problem(503, 'DNS sunucusuna ulaşılamadı. Tekrar deneyin.', 'MediaDomainDnsUnavailable');
   }
+}
+
+async function verifyDns(domain, resolver = dns) {
+  const [cnames, txt] = await Promise.all([
+    dnsRecords(resolver.resolveCname(domain.hostname)),
+    dnsRecords(resolver.resolveTxt('_ctxhub-media.' + domain.hostname)),
+  ]);
+  const cnameOK = cnames.some(s => s.toLowerCase().replace(/\.$/, '') === target);
+  const txtOK = txt.some(row => row.join('') === domain.proof);
+  if (!cnameOK && !txtOK) throw problem(409, 'CNAME ve TXT kayıtları bekleniyor.', 'MediaDomainDnsPending');
+  if (!cnameOK) throw problem(409, 'CNAME kaydı bekleniyor.', 'MediaDomainCnamePending');
+  if (!txtOK) throw problem(409, 'TXT kaydı bekleniyor.', 'MediaDomainTxtPending');
 }
 
 // Connector updates replace the zone's entire list. Serialize writers across
@@ -85,7 +92,7 @@ async function change(id, action, value) {
     } else if (action === 'verify') {
       if (!d || d.phase === 'removing') throw problem(409, 'Önce alan adı bağlantısını hazırlayın.');
       if (tenant.mediaHostname === d.hostname) return describe(tenant);
-      if (!await dnsMatches(d)) throw problem(409, 'CNAME ve TXT kayıtları henüz doğrulanamadı.');
+      await verifyDns(d);
       const conflict = await Tenant.exists({ _id: { $ne: id }, $or: [
         { 'mediaDomain.hostname': d.hostname, 'mediaDomain.claimed': true }, { mediaHostname: d.hostname },
       ] });
@@ -137,4 +144,4 @@ async function reconcile() {
     try { await change(row._id, 'reconcile'); } catch (err) { if (err.statusCode !== 409) console.warn('[media domains] Cleanup pending', String(row._id)); }
   }
 }
-module.exports = { load, describe, change, emailInstructions, reconcile, normalizeHost, dnsMatches };
+module.exports = { load, describe, change, emailInstructions, reconcile, normalizeHost, verifyDns };

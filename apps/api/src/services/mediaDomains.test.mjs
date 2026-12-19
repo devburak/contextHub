@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { rewriteMedia, canonicalizeMediaInput } = require('./mediaPresentation');
-const { normalizeHost, dnsMatches } = require('./mediaDomains');
+const { normalizeHost, verifyDns } = require('./mediaDomains');
 const { provision } = require('./mediaDomainCloudflare');
 const tenant = { _id: '1234', status: 'active', plan: 'pro', slug: 'sandbox', mediaHostname: 'media.customer.test' };
 const source = 'https://media.ctxhub.net/sandbox/2026/a.jpg';
@@ -29,8 +29,12 @@ describe('tenant media domains', () => {
     expect(normalizeHost(' Media.Customer.Test ')).toBe('media.customer.test');
     for (const host of ['127.0.0.1','*.customer.test','https://media.test.com','media.ctxhub.net']) expect(() => normalizeHost(host)).toThrow();
     const resolver = { resolveCname: async () => ['media-domains.ctxhub.net.'], resolveTxt: async () => [['sample','proof']] };
-    expect(await dnsMatches({ hostname: branded, proof: 'sampleproof' }, resolver)).toBe(true);
-    expect(await dnsMatches({ hostname: branded, proof: 'otherproof' }, resolver)).toBe(false);
+    const domain = { hostname: tenant.mediaHostname, proof: 'sampleproof' };
+    await expect(verifyDns(domain, resolver)).resolves.toBeUndefined();
+    await expect(verifyDns({ ...domain, proof: 'wrong' }, resolver)).rejects.toMatchObject({mediaDomainCode:'MediaDomainTxtPending'});
+    const absent = async () => { throw Object.assign(new Error(), {code:'ENODATA'}); };
+    await expect(verifyDns(domain, {...resolver, resolveCname: absent})).rejects.toMatchObject({mediaDomainCode:'MediaDomainCnamePending'});
+    await expect(verifyDns(domain, {resolveCname: absent, resolveTxt: absent})).rejects.toMatchObject({mediaDomainCode:'MediaDomainDnsPending'});
   });
   it('preserves unrelated connector rules, scopes the rewrite and waits for TLS', async () => {
     vi.stubEnv('CF_MEDIA_DOMAIN_TOKEN', 'test'); vi.stubEnv('CF_ZONE_ID', 'test'); vi.stubEnv('R2_PUBLIC_DOMAIN', 'https://media.ctxhub.net');
