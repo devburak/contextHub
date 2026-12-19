@@ -1,8 +1,8 @@
 {
   "mediaDomain.mounting": "Paylaşılan medya yolu hazırlanıyor.",
   "mediaDomain.connectCloudflare": "Cloudflare ile bağla",
-  "mediaDomain.copy": "Kopyala",
-  "mediaDomain.copyField": "{{record}} için {{field}} kopyala",
+  "mediaDomain.copyName": "Adı kopyala",
+  "mediaDomain.copyValue": "Değeri kopyala",
   "mediaDomain.copied": "Panoya kopyalandı.",
   "mediaDomain.copyFailed": "Panoya erişilemedi. Metni seçip kopyalayabilirsiniz.",
   "mediaDomain.copyAll": "Tüm kayıtları kopyala",

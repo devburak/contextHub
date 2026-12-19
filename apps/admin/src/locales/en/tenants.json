@@ -1,8 +1,8 @@
 {
   "mediaDomain.mounting": "The shared media path is being configured.",
   "mediaDomain.connectCloudflare": "Connect with Cloudflare",
-  "mediaDomain.copy": "Copy",
-  "mediaDomain.copyField": "Copy {{field}} for {{record}}",
+  "mediaDomain.copyName": "Copy name",
+  "mediaDomain.copyValue": "Copy value",
   "mediaDomain.copied": "Copied to clipboard.",
   "mediaDomain.copyFailed": "Clipboard unavailable. Select the text to copy it.",
   "mediaDomain.copyAll": "Copy all records",

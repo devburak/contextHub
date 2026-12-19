@@ -38,10 +38,12 @@ function DnsRecords({ records, hostname }) {
       <tbody>{records.map(r => <tr key={r.type + r.name + r.value}>
         <td className="border-b p-2 font-mono text-xs">{r.type}</td>
         {['name', 'value'].map(k => <td key={k} className="border-b p-2">
-          <div className="flex items-center gap-2"><code className="break-all text-xs">{r[k]}</code>
-            <button type="button" className="shrink-0 rounded p-1 text-gray-600 hover:bg-gray-100" onClick={() => copy(r[k])}
-              aria-label={t('mediaDomain.copyField', { field: t('mediaDomain.' + k), record: r.name })}
-              title={t('mediaDomain.copy')}><ClipboardDocumentIcon className="h-4 w-4" /></button>
+          <div className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{r[k]}</code>
+            <button type="button" className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50" onClick={() => copy(r[k])}>
+              <ClipboardDocumentIcon aria-hidden="true" className="h-4 w-4" />
+              {t(k === 'name' ? 'mediaDomain.copyName' : 'mediaDomain.copyValue')}
+              <span className="sr-only"> ({r.name})</span>
+            </button>
           </div></td>)}
       </tr>)}</tbody>
     </table></div>
