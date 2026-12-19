@@ -1,4 +1,11 @@
 {
+  "mediaDomain.copy": "Kopyala",
+  "mediaDomain.copyField": "{{record}} için {{field}} kopyala",
+  "mediaDomain.copied": "Panoya kopyalandı.",
+  "mediaDomain.copyFailed": "Panoya erişilemedi. Metni seçip kopyalayabilirsiniz.",
+  "mediaDomain.copyAll": "Tüm kayıtları kopyala",
+  "mediaDomain.download": "DNS dosyasını indir",
+  "mediaDomain.openCloudflare": "Cloudflare DNS’i aç",
   "tenantTabs.media": "Medya dosyaları",
   "mediaDomain.intro": "API’nin mevcut ve yeni medya dosyaları için kullanacağı alan adını yönetin.",
   "mediaDomain.owner": "Medya alan adını varlık sahibi yönetebilir.",

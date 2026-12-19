@@ -1,4 +1,11 @@
 {
+  "mediaDomain.copy": "Copy",
+  "mediaDomain.copyField": "Copy {{field}} for {{record}}",
+  "mediaDomain.copied": "Copied to clipboard.",
+  "mediaDomain.copyFailed": "Clipboard unavailable. Select the text to copy it.",
+  "mediaDomain.copyAll": "Copy all records",
+  "mediaDomain.download": "Download DNS file",
+  "mediaDomain.openCloudflare": "Open Cloudflare DNS",
   "tenantTabs.media": "Media files",
   "mediaDomain.intro": "Manage the domain the API uses for existing and new media files.",
   "mediaDomain.owner": "The asset owner can manage this domain.",

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ClipboardDocumentIcon } from '@heroicons/react/24/outline'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../contexts/AuthContext.jsx'
@@ -7,6 +8,51 @@ import TenantTabs from '../../components/TenantTabs.jsx'
 
 const path = '/tenant-settings/media-domain'
 const button = 'rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+
+function DnsRecords({ records, hostname }) {
+  const { t } = useTranslation()
+  const [feedback, setFeedback] = useState('')
+  const fqdn = name => name.replace(/\.$/, '') + '.'
+  const zoneFile = records.map(({ type, name, value }) => {
+    const data = type === 'CNAME' ? fqdn(value) + ' ; cf_tags=cf-proxied:false' : JSON.stringify(value)
+    return [fqdn(name), '300', 'IN', type, data].join('\t')
+  }).join('\n') + '\n'
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setFeedback(t('mediaDomain.copied'))
+    } catch { setFeedback(t('mediaDomain.copyFailed')) }
+  }
+  function download() {
+    const url = URL.createObjectURL(new Blob([zoneFile], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = hostname + '-dns.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return <div className="space-y-3">
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+      <thead><tr>{['type', 'name', 'value'].map(k => <th key={k} className="border-b p-2">{t('mediaDomain.' + k)}</th>)}</tr></thead>
+      <tbody>{records.map(r => <tr key={r.type + r.name + r.value}>
+        <td className="border-b p-2 font-mono text-xs">{r.type}</td>
+        {['name', 'value'].map(k => <td key={k} className="border-b p-2">
+          <div className="flex items-center gap-2"><code className="break-all text-xs">{r[k]}</code>
+            <button type="button" className="shrink-0 rounded p-1 text-gray-600 hover:bg-gray-100" onClick={() => copy(r[k])}
+              aria-label={t('mediaDomain.copyField', { field: t('mediaDomain.' + k), record: r.name })}
+              title={t('mediaDomain.copy')}><ClipboardDocumentIcon className="h-4 w-4" /></button>
+          </div></td>)}
+      </tr>)}</tbody>
+    </table></div>
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={button} onClick={() => copy(zoneFile)}>{t('mediaDomain.copyAll')}</button>
+      <button type="button" className={button} onClick={download}>{t('mediaDomain.download')}</button>
+      <a className="text-sm text-blue-700 underline" href="https://dash.cloudflare.com/?to=/:account/:zone/dns/records" target="_blank" rel="noopener noreferrer">{t('mediaDomain.openCloudflare')}</a>
+    </div>
+    {feedback && <p role="status" className="text-sm">{feedback}</p>}
+  </div>
+}
 
 function DomainSettings({ tenantId }) {
   const { t } = useTranslation()
@@ -37,10 +83,7 @@ function DomainSettings({ tenantId }) {
       <div><h2 className="text-lg font-semibold">{state.hostname}</h2>
         <p className="mt-1 text-sm text-gray-600">{t('mediaDomain.' + state.phase)}</p></div>
       {state.phase !== 'active' && <p className="text-sm">{t('mediaDomain.instructions')}</p>}
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-        <thead><tr>{['type', 'name', 'value'].map(k => <th key={k} className="border-b p-2">{t('mediaDomain.' + k)}</th>)}</tr></thead>
-        <tbody>{state.records.map(r => <tr key={r.type + r.name + r.value}>{[r.type, r.name, r.value].map((v,i) => <td key={i} className="border-b p-2 font-mono text-xs">{v}</td>)}</tr>)}</tbody>
-      </table></div>
+      <DnsRecords records={state.records} hostname={state.hostname} />
       <div className="flex flex-wrap gap-2">
         {state.eligible && state.phase !== 'active' && state.phase !== 'removing' && <button className={button} disabled={busy} onClick={() => change('verify')}>{t('mediaDomain.verify')}</button>}
         {state.eligible && <button className={button} disabled={busy} onClick={() => change('email')}>{t('mediaDomain.email')}</button>}
