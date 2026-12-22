@@ -182,6 +182,70 @@ describe('iyzico subscription cancellation', () => {
     });
   });
 
+  describe('unpaid subscription at the end of the grace and expiration period', () => {
+    const expiredAt = (days) => new Date(NOW.getTime() - (14 + days) * 86400000);
+    beforeEach(() => {
+      Object.assign(subscription, { status: 'past_due', gracePeriodEndsAt: expiredAt(1) });
+      agreements['ref-1'].subscriptionStatus = 'UNPAID';
+      agreements['ref-1'].orders = [paidOrder(new Date('2026-10-30Z'), new Date('2026-11-30Z'))];
+      vi.spyOn(BillingSubscription, 'updateOne').mockImplementation(async (_filter, update) => { Object.assign(subscription, update.$set); return { matchedCount: 1 }; });
+      vi.spyOn(BillingSubscription, 'find').mockImplementation((filter) => {
+        const live = !['canceled', 'expired'].includes(subscription.status);
+        let rows = [];
+        if (filter.status === 'past_due') rows = subscription.status === 'past_due' ? [subscription] : [];
+        else if (filter.cancelAtPeriodEnd === false) rows = live && subscription.cancellationRequestedAt && !subscription.cancelAtPeriodEnd ? [subscription] : [];
+        const chain = { sort: () => chain, limit: () => chain, select: async () => rows, then: (resolve) => resolve(rows) };
+        return chain;
+      });
+    });
+
+    it('stops iyzico from charging and moves the tenant to Free', async () => {
+      expect((await lifecycle.reconcile(NOW)).expired).toBe(1);
+      expect(provider.cancelSubscription).toHaveBeenCalledExactlyOnceWith({ externalSubscriptionId: 'ref-1' });
+      expect(subscription.status).toBe('canceled');
+      expect(tenant.plan).toBe('free');
+    });
+
+    it('does nothing before the expiration period is over', async () => {
+      subscription.gracePeriodEndsAt = expiredAt(-1);
+      subscription.save = vi.fn(async () => {});
+      await lifecycle.reconcile(NOW);
+      expect(provider.cancelSubscription).not.toHaveBeenCalled();
+      expect(tenant.plan).toBe('pro');
+    });
+
+    it('keeps a customer who paid while the notification was lost', async () => {
+      agreements['ref-1'].subscriptionStatus = 'ACTIVE';
+      agreements['ref-1'].orders.push(paidOrder());
+      await lifecycle.reconcile(NOW);
+      expect(provider.cancelSubscription).not.toHaveBeenCalled();
+      expect(subscription).toMatchObject({ status: 'active', gracePeriodEndsAt: null, currentPeriodEnd: PERIOD_END });
+      expect(tenant.plan).toBe('pro');
+    });
+
+    it('retries after a failed cancellation and only then ends the plan', async () => {
+      provider.cancelSubscription.mockRejectedValue(new Error('down'));
+      expect((await lifecycle.reconcile(NOW)).expired).toBe(0);
+      expect(subscription.status).toBe('past_due');
+      expect(tenant.plan).toBe('pro');
+      provider.cancelSubscription.mockImplementation(async () => ({ status: 'canceled' }));
+      expect((await lifecycle.reconcile(NOW)).expired).toBe(1);
+      expect(tenant.plan).toBe('free');
+    });
+
+    it('ends an unpaid plan after a long outage but keeps retrying the cancellation', async () => {
+      subscription.gracePeriodEndsAt = expiredAt(3);
+      provider.retrieveSubscription.mockRejectedValue(new Error('down'));
+      await lifecycle.reconcile(NOW);
+      expect(tenant.plan).toBe('free');
+      expect(subscription.status).toBe('past_due');
+      provider.retrieveSubscription.mockImplementation(async (reference) => ({ data: agreements[reference] }));
+      await lifecycle.reconcile(NOW);
+      expect(provider.cancelSubscription).toHaveBeenCalled();
+      expect(subscription.status).toBe('canceled');
+    });
+  });
+
   it('clears the earlier cancellation when the tenant buys again', async () => {
     Object.assign(subscription, { status: 'canceled', cancellationRequestedAt: new Date('2026-10-01Z'), planChangeId: 'old-change' });
     const session = { tenantId: 'tenant-1', accountId: 'account-1', expiresAt: new Date(NOW.getTime() + 60000), status: 'initialized',
