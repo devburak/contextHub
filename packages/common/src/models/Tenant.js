@@ -15,6 +15,7 @@ const tenantSchema = new Schema({
   requestedPlanSlug: { type: String, default: null },
   deletedAt: { type: Date, default: null, index: true },
   deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  statusBeforeDeletion: { type: String, default: null },
   deletionReason: { type: String, default: '', trim: true, maxlength: 1000 },
   deletionRequestId: { type: String, default: null, trim: true },
   purgeAfter: { type: Date, default: null, index: true },

@@ -4,10 +4,12 @@ const { Schema } = mongoose;
 const schema = new Schema({
   _id: { type: String }, // SHA-256 of an opaque, random challenge cookie/token.
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  purpose: { type: String, enum: ['login', 'enroll-totp', 'enroll-email'], required: true },
+  purpose: { type: String, enum: ['login', 'enroll-totp', 'enroll-email', 'account-delete', 'tenant-delete', 'tenant-restore'], required: true },
+  targetId: { type: String, default: null }, // tenant-* kanıtları tek bir varlığa bağlıdır.
   tokenVersion: { type: Number, required: true },
-  primaryAuth: { type: String, enum: ['password', 'google'], required: true },
-  authAt: { type: Number, required: true },
+  // Yalnızca giriş/MFA kayıtlarında bulunur.
+  primaryAuth: { type: String, enum: ['password', 'google'] },
+  authAt: { type: Number },
   tenantId: { type: String, default: null },
   attempts: { type: Number, default: 0 },
   expiresAt: { type: Date, required: true },

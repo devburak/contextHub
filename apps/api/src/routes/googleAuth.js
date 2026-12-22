@@ -67,7 +67,7 @@ module.exports = async function googleAuth(app) {
       }
       if(!user) {
         if(await User.exists({email:claims.email.toLowerCase()})) throw new Error('GOOGLE_LINK_REQUIRED');
-        user=await User.create({email:claims.email,password:crypto.randomBytes(48).toString('base64url'),
+        user=await User.create({email:claims.email,password:crypto.randomBytes(48).toString('base64url'),passwordSet:false,
           googleSubject:claims.sub,firstName:claims.given_name||'',lastName:claims.family_name||'',
           isEmailVerified:true,emailVerifiedAt:new Date()});
       }

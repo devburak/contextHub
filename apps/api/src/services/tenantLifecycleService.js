@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
-const bcrypt = require('bcryptjs');
 const common = require('@contexthub/common');
+const accountProofService = require('./accountProofService');
 const edgeGatewaySyncService = require('./edgeGatewaySyncService');
 const { invalidateTenantOriginPolicyCache } = require('./tenantOriginPolicy');
 const billingCancellationService = require('./billing/billingCancellationService');
@@ -85,15 +85,13 @@ async function requireOwner(tenantId, userId) {
   return membership;
 }
 
-async function verifyPassword(userId, password) {
+async function verifyIdentity(userId, payload, scope) {
   const user = await User.findById(userId);
   if (!user || user.status !== 'active') {
     throw lifecycleError('Aktif kullanıcı bulunamadı', 'UserNotFound', 404);
   }
-  if (!password || !await bcrypt.compare(password, user.password)) {
-    throw lifecycleError('Şifre hatalı', 'InvalidPassword', 401);
-  }
-  return user;
+  const proof = await accountProofService.verify(user, payload, scope);
+  return { user, proof };
 }
 
 async function getDeletionPreflight(tenantId, userId) {
@@ -166,7 +164,7 @@ async function revokeTenantApiTokens(tenantId, now) {
 }
 
 async function deleteTenant(tenantId, userId, payload = {}, request = null) {
-  const user = await verifyPassword(userId, payload.currentPassword);
+  const { user, proof } = await verifyIdentity(userId, payload, { action: 'tenant-delete', tenantId });
   await requireOwner(tenantId, userId);
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw lifecycleError('Varlık bulunamadı', 'TenantNotFound', 404);
@@ -182,9 +180,11 @@ async function deleteTenant(tenantId, userId, payload = {}, request = null) {
       duplicate: true,
     };
   }
+  await proof.consume();
 
   const now = new Date();
   const deletionRequestId = crypto.randomUUID();
+  tenant.statusBeforeDeletion = tenant.status;
   tenant.status = 'deletion_pending';
   tenant.deletedAt = now;
   tenant.deletedBy = userId;
@@ -263,7 +263,7 @@ async function deleteTenant(tenantId, userId, payload = {}, request = null) {
 }
 
 async function restoreTenant(tenantId, userId, payload = {}, request = null) {
-  const user = await verifyPassword(userId, payload.currentPassword);
+  const { user, proof } = await verifyIdentity(userId, payload, { action: 'tenant-restore', tenantId });
   await requireOwner(tenantId, userId);
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw lifecycleError('Varlık bulunamadı', 'TenantNotFound', 404);
@@ -277,6 +277,7 @@ async function restoreTenant(tenantId, userId, payload = {}, request = null) {
   if (tenant.purgeAfter && tenant.purgeAfter <= new Date()) {
     throw lifecycleError('Geri alma süresi sona erdi', 'TenantRestoreWindowExpired', 409);
   }
+  await proof.consume();
 
   const now = new Date();
   const warnings = [];
@@ -288,6 +289,11 @@ async function restoreTenant(tenantId, userId, payload = {}, request = null) {
   }
   // Restoring an abandoned paid signup must not grant a second usable Free tenant.
   tenant.status = tenant.requestedPlanSlug ? 'pending_payment' : 'active';
+  // Silip geri almak, varlığa uygulanmış bir askıyı kaldırmamalı.
+  if (['suspended', 'inactive'].includes(tenant.statusBeforeDeletion)) {
+    tenant.status = tenant.statusBeforeDeletion;
+  }
+  tenant.statusBeforeDeletion = null;
   tenant.deletedAt = null;
   tenant.deletedBy = null;
   tenant.deletionReason = '';

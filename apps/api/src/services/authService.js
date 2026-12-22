@@ -915,6 +915,7 @@ class AuthService {
       const user = new User({
         email: normalizedEmail,
         password: setupPlaceholder,
+        passwordSet: false,
         tenantId,
         status: 'inactive',
         isEmailVerified: false,

@@ -1,4 +1,10 @@
 {
+  "AccountProofCodeExpired": "Kodun süresi doldu veya deneme hakkı bitti. Yeni kod isteyin.",
+  "AccountProofCodeInvalid": "Onay kodu hatalı.",
+  "AccountProofEmailUnavailable": "Onay kodu e-postası gönderilemedi. Biraz sonra tekrar deneyin.",
+  "AccountProofMethodUnavailable": "Bu doğrulama yöntemi hesabınızda kullanılamıyor.",
+  "AccountProofResendLimited": "Yeni kod istemeden önce biraz bekleyin.",
+  "InvalidPassword": "Şifre hatalı.",
   "MediaDomainDnsPending": "Tablodaki CNAME ve TXT kayıtları henüz DNS üzerinden doğrulanamadı. Alan adınızın DNS bölgesine iki kaydı da ekleyin ve CNAME için “DNS only” seçin.",
   "MediaDomainCnamePending": "TXT doğrulandı. CNAME henüz beklenen hedefi göstermiyor. Hedefi kontrol edin ve proxy ayarını “DNS only” yapın.",
   "MediaDomainTxtPending": "CNAME doğrulandı. Tablodaki TXT kaydının adını ve değerini kontrol edip tekrar deneyin.",
@@ -102,6 +108,7 @@
   "ResponseHardDeleteFailed": "Form yanıtı kalıcı olarak silinemedi.",
   "ResponseListFailed": "Form yanıtları listelenemedi.",
   "ResponseNotFound": "Form yanıtı bulunamadı.",
+  "RestoreLossNotAcknowledged": "Silinmiş varlıklarınızı geri alma hakkını kaybedeceğinizi onaylamanız gerekir.",
   "RoleCreationFailed": "Rol oluşturulamadı.",
   "RoleDeleteFailed": "Rol silinemedi.",
   "RoleUpdateFailed": "Rol güncellenemedi.",

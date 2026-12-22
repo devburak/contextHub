@@ -179,9 +179,22 @@ export const userAPI = {
   },
 
   // Hesabı anonimleştir ve üyelikleri sonlandır
-  deleteAccount: async ({ currentPassword, confirmation }) => {
-    const { data } = await apiClient.delete('/users/me', {
-      data: { currentPassword, confirmation }
+  // payload: şifre ya da { challengeToken, code } + confirmation
+  deleteAccount: async (payload) => {
+    const { data } = await apiClient.delete('/users/me', { data: payload })
+    return data
+  },
+
+  // Yıkıcı işlemlerde sunulacak kimlik doğrulama yöntemleri
+  getVerificationMethods: async () => {
+    const { data } = await apiClient.get('/users/me/verification-methods')
+    return data
+  },
+
+  sendVerificationCode: async ({ action, tenantId }) => {
+    const { data } = await apiClient.post('/users/me/verification-code', {
+      action,
+      ...(tenantId ? { tenantId } : {})
     })
     return data
   },

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const {
-  User, Membership, Tenant, BillingAccount, ActivityLog, ApiToken, WebhookOutbox,
+  User, Membership, Tenant, BillingAccount, BillingSubscription, ActivityLog, ApiToken, WebhookOutbox, AuthMfaChallenge,
 } = require('@contexthub/common');
 const bcrypt = require('bcryptjs');
 const AuthService = require('./authService');
@@ -97,9 +97,10 @@ describe('hosted lifecycle notification integration', () => {
   function accountDeletion() {
     const user = {
       _id: '507f1f77bcf86cd799439013', email: 'original@example.test', password: 'hashed-password',
-      firstName: 'Original', lastName: 'User', save: vi.fn().mockResolvedValue(),
+      firstName: 'Original', lastName: 'User', save: vi.fn().mockResolvedValue(), set: vi.fn(),
     };
-    vi.spyOn(User, 'findById').mockResolvedValue(user);
+    vi.spyOn(User, 'findById').mockReturnValue({ select: vi.fn().mockResolvedValue(user) });
+    vi.spyOn(AuthMfaChallenge.collection, 'deleteMany').mockResolvedValue({});
     vi.spyOn(userService, 'getAccountDeletionPreflight').mockResolvedValue({
       canDelete: true, accountTransfers: [], membershipsToRevoke: 0,
     });
@@ -166,5 +167,16 @@ describe('hosted lifecycle notification integration', () => {
     await expect(tenantLifecycle.deleteTenant(tenant._id, user._id, {
       currentPassword: 'verified-password', confirmation: 'acme',
     })).resolves.toMatchObject({ status: 'deleted' });
+  });
+
+  it('does not lift a suspension through delete and restore', async () => {
+    const { tenant, user } = tenantDeletion();
+    tenant.status = 'suspended';
+    vi.spyOn(BillingSubscription, 'findOne').mockResolvedValue(null);
+    const payload = { currentPassword: 'verified-password', confirmation: 'acme' };
+    await tenantLifecycle.deleteTenant(tenant._id, user._id, payload);
+    expect(tenant.status).toBe('deleted');
+    await tenantLifecycle.restoreTenant(tenant._id, user._id, payload);
+    expect(tenant.status).toBe('suspended');
   });
 });

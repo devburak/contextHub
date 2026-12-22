@@ -1,4 +1,10 @@
 {
+  "AccountProofCodeExpired": "The code expired or ran out of attempts. Request a new code.",
+  "AccountProofCodeInvalid": "The confirmation code is incorrect.",
+  "AccountProofEmailUnavailable": "The confirmation code e-mail could not be sent. Try again shortly.",
+  "AccountProofMethodUnavailable": "This verification method is not available for your account.",
+  "AccountProofResendLimited": "Wait a moment before requesting another code.",
+  "InvalidPassword": "The password is incorrect.",
   "MediaDomainDnsPending": "The expected CNAME and TXT records are not visible yet. Add both records in your domain’s DNS zone and set the CNAME to DNS only.",
   "MediaDomainCnamePending": "The TXT record is verified. Check the CNAME target and set its proxy status to DNS only.",
   "MediaDomainTxtPending": "The CNAME is verified. Check the name and value of the TXT record in the table and try again.",
@@ -102,6 +108,7 @@
   "ResponseHardDeleteFailed": "The form response could not be permanently deleted.",
   "ResponseListFailed": "Form responses could not be listed.",
   "ResponseNotFound": "Form response not found.",
+  "RestoreLossNotAcknowledged": "Confirm that you will lose the right to restore your deleted tenants.",
   "RoleCreationFailed": "The role could not be created.",
   "RoleDeleteFailed": "The role could not be deleted.",
   "RoleUpdateFailed": "The role could not be updated.",

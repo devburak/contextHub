@@ -7,6 +7,8 @@ import { useApiError } from '../../lib/useApiError.js'
 import { userAPI } from '../../lib/userAPI.js'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import { useToast } from '../../contexts/ToastContext.jsx'
+import IdentityProof from '../../components/IdentityProof.jsx'
+import TenantDeletionModal from '../../components/TenantDeletionModal.jsx'
 import { CheckBadgeIcon, ClockIcon, XCircleIcon } from '@heroicons/react/24/outline'
 
 // Etiketler render sırasında `t()` ile çözülür; modül seviyesinde yalnızca anahtar tutulur.
@@ -42,7 +44,8 @@ export default function Tenants() {
   const [transferEmail, setTransferEmail] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
   const [restoringTenant, setRestoringTenant] = useState(null)
-  const [restorePassword, setRestorePassword] = useState('')
+  const [restoreProof, setRestoreProof] = useState(null)
+  const [deletion, setDeletion] = useState(null)
   const [restoreConfirmation, setRestoreConfirmation] = useState('')
 
   const tenantsQuery = useQuery({
@@ -61,13 +64,12 @@ export default function Tenants() {
 
   const restoreMutation = useMutation({
     mutationFn: () => tenantAPI.restoreTenant(restoringTenant.tenantId, {
-      currentPassword: restorePassword,
+      ...restoreProof,
       confirmation: restoreConfirmation
     }),
     onSuccess: async () => {
       toast.success(t('tenant.restore_success'))
       setRestoringTenant(null)
-      setRestorePassword('')
       setRestoreConfirmation('')
       await Promise.all([tenantsQuery.refetch(), deletedTenantsQuery.refetch()])
     },
@@ -88,6 +90,15 @@ export default function Tenants() {
       toast.error(describeError(error, 'tenant.invite_accept_failed'))
     }
   })
+
+  // Aktif olmayan varlığın ayar ekranı açılamaz; sahibi onu buradan silebilir.
+  const openDeletion = async (tenantId) => {
+    try {
+      setDeletion({ tenantId, preflight: await tenantAPI.getDeletionPreflight(tenantId) })
+    } catch (error) {
+      toast.error(describeError(error, 'tenantSettings.delete_failed'))
+    }
+  }
 
   const handleLeaveMembership = (membership, hasOtherOwners) => {
     const isOwner = membership.role === 'owner'
@@ -237,7 +248,7 @@ export default function Tenants() {
                   <p className="text-sm text-gray-500">{tenant.slug}</p>
                   <p className="mt-1 text-xs text-amber-700">{t('tenant.purge_after', { date: new Date(tenant.purgeAfter).toLocaleDateString() })}</p>
                 </div>
-                <button type="button" disabled={!tenant.restoreAvailable} onClick={() => setRestoringTenant(tenant)} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                <button type="button" disabled={!tenant.restoreAvailable} onClick={() => { setRestoreProof(null); setRestoreConfirmation(''); setRestoringTenant(tenant) }} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                   {t('tenant.restore')}
                 </button>
               </div>
@@ -331,6 +342,15 @@ export default function Tenants() {
                               </p>
                             )}
                           </div>
+                          {isOwner && membership.tenant?.status && membership.tenant.status !== 'active' && (
+                            <button
+                              type="button"
+                              onClick={() => openDeletion(membership.tenantId)}
+                              className="inline-flex items-center rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 shadow-sm hover:bg-red-50"
+                            >
+                              {t('tenantSettings.delete_tenant')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleLeaveMembership(membership, hasOtherOwners)}
@@ -365,6 +385,18 @@ export default function Tenants() {
         </div>
       </div>
 
+      {deletion && (
+        <TenantDeletionModal
+          tenantId={deletion.tenantId}
+          preflight={deletion.preflight}
+          onClose={() => setDeletion(null)}
+          onDeleted={() => {
+            setDeletion(null)
+            return Promise.all([tenantsQuery.refetch(), deletedTenantsQuery.refetch()])
+          }}
+        />
+      )}
+
       {/* Şifre Doğrulama Modal */}
       {restoringTenant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
@@ -372,12 +404,12 @@ export default function Tenants() {
             <h2 className="text-xl font-semibold text-gray-900">{t('tenant.restore_title')}</h2>
             <p className="mt-2 text-sm text-gray-600">{t('tenant.restore_desc', { name: restoringTenant.name, slug: restoringTenant.slug })}</p>
             <div className="mt-5 space-y-4">
-              <input type="password" autoComplete="current-password" value={restorePassword} onChange={(event) => setRestorePassword(event.target.value)} placeholder={t('tenant.current_password_placeholder')} className="block w-full rounded-md border border-gray-300 px-3 py-2" />
+              <IdentityProof action="tenant-restore" tenantId={restoringTenant.tenantId} onChange={setRestoreProof} />
               <input type="text" value={restoreConfirmation} onChange={(event) => setRestoreConfirmation(event.target.value)} placeholder={restoringTenant.slug} className="block w-full rounded-md border border-gray-300 px-3 py-2" />
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button type="button" onClick={() => setRestoringTenant(null)} className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium">{t('common.cancel')}</button>
-              <button type="button" disabled={restoreMutation.isPending || !restorePassword || restoreConfirmation !== restoringTenant.slug} onClick={() => restoreMutation.mutate()} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              <button type="button" disabled={restoreMutation.isPending || !restoreProof || restoreConfirmation !== restoringTenant.slug} onClick={() => restoreMutation.mutate()} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 {restoreMutation.isPending ? t('tenant.processing') : t('tenant.restore')}
               </button>
             </div>

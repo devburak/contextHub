@@ -1,3 +1,4 @@
+const { proofBodyAnyOf, proofBodyProperties } = require('../services/accountProofService');
 const tenantService = require('../services/tenantService');
 const tenantLifecycleService = require('../services/tenantLifecycleService');
 const roleService = require('../services/roleService');
@@ -430,6 +431,7 @@ async function tenantRoutes(fastify) {
   });
 
   fastify.delete('/tenants/:id', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
     preHandler: [authenticateWithoutTenant],
     schema: {
       params: {
@@ -441,9 +443,10 @@ async function tenantRoutes(fastify) {
       body: {
         type: 'object',
         additionalProperties: false,
-        required: ['currentPassword', 'confirmation'],
+        required: ['confirmation'],
+        anyOf: proofBodyAnyOf,
         properties: {
-          currentPassword: { type: 'string', minLength: 1 },
+          ...proofBodyProperties,
           confirmation: { type: 'string', minLength: 1, maxLength: 200 },
           reason: { type: 'string', maxLength: 1000 },
           cancelAtPeriodEnd: { type: 'boolean', default: false },
@@ -468,6 +471,7 @@ async function tenantRoutes(fastify) {
   });
 
   fastify.post('/tenants/:id/restore', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
     preHandler: [authenticateWithoutTenant],
     schema: {
       params: {
@@ -479,9 +483,10 @@ async function tenantRoutes(fastify) {
       body: {
         type: 'object',
         additionalProperties: false,
-        required: ['currentPassword', 'confirmation'],
+        required: ['confirmation'],
+        anyOf: proofBodyAnyOf,
         properties: {
-          currentPassword: { type: 'string', minLength: 1 },
+          ...proofBodyProperties,
           confirmation: { type: 'string', minLength: 1, maxLength: 200 },
         },
       },

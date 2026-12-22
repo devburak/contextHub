@@ -1,5 +1,6 @@
 const userService = require('../services/userService');
 const { PASSWORD_MIN_LENGTH } = require('../lib/passwordPolicy');
+const accountProofService = require('../services/accountProofService');
 const roleService = require('../services/roleService');
 const AuthService = require('../services/authService');
 const { 
@@ -531,18 +532,64 @@ async function userRoutes(fastify) {
     }
   });
 
+  // GET /users/me/verification-methods - Yıkıcı işlemler için kullanılabilir kimlik kanıtları
+  fastify.get('/users/me/verification-methods', {
+    preHandler: [authenticateWithoutTenant],
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await accountProofService.options(request.user._id));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+      });
+    }
+  });
+
+  // POST /users/me/verification-code - Şifresi olmayan Google hesabına tek kullanımlık kod gönder
+  fastify.post('/users/me/verification-code', {
+    config: { rateLimit: { max: 5, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action'],
+        properties: {
+          action: { type: 'string', enum: [...accountProofService.ACTIONS] },
+          tenantId: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+        },
+      },
+    },
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await accountProofService.sendCode(request.user._id, request.body));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+    }
+  });
+
   // DELETE /users/me - Kişisel verileri anonimleştir ve tüm üyelikleri sonlandır.
   fastify.delete('/users/me', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
     preHandler: [authenticateWithoutTenant], // Tenant kontrolü yapma, tüm hesabı sil
     schema: {
       body: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          currentPassword: { type: 'string', minLength: 1 },
+          ...accountProofService.proofBodyProperties,
           confirmation: { type: 'string', minLength: 3 },
+          acknowledgeRestoreLoss: { type: 'boolean' },
         },
-        required: ['currentPassword', 'confirmation'],
+        required: ['confirmation'],
+        anyOf: accountProofService.proofBodyAnyOf,
       },
       response: {
         200: {
@@ -567,7 +614,8 @@ async function userRoutes(fastify) {
     } catch (error) {
       return reply.code(error.statusCode || 400).send({
         error: error.code || 'AccountDeletionFailed',
-        message: error.message
+        message: error.message,
+        details: error.details
       });
     }
   });

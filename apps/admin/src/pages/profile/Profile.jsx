@@ -54,6 +54,7 @@ export default function Profile() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deletionPreflight, setDeletionPreflight] = useState(null)
+  const [deletionError, setDeletionError] = useState('')
 
   // Görevi bırakma state'leri
   const [leavingMembership, setLeavingMembership] = useState(null)
@@ -133,6 +134,7 @@ export default function Profile() {
     try {
       const preflight = await userAPI.getAccountDeletionPreflight()
       setDeletionPreflight(preflight)
+      setDeletionError('')
       setShowDeleteModal(true)
     } catch (error) {
       toast.error(describeError(error, 'profile.delete_account_error'))
@@ -141,6 +143,7 @@ export default function Profile() {
 
   const confirmDeleteAccount = async (credentials) => {
     setIsDeleting(true)
+    setDeletionError('')
     try {
       await userAPI.deleteAccount(credentials)
       toast.success(t('profile.delete_account_success'))
@@ -149,9 +152,9 @@ export default function Profile() {
         navigate('/auth/login')
       }, 1500)
     } catch (error) {
-      toast.error(describeError(error, 'profile.delete_account_error'))
+      // Pencere açık kalır: kapanırsa gönderilmiş e-posta kodu boşa gider.
+      setDeletionError(describeError(error, 'profile.delete_account_error'))
       setIsDeleting(false)
-      setShowDeleteModal(false)
     }
   }
 
@@ -833,6 +836,8 @@ export default function Profile() {
         isDeleting={isDeleting}
         ownedTenants={deletionPreflight?.blockingTenants || []}
         accountTransfers={deletionPreflight?.accountTransfers || []}
+        restorableTenants={deletionPreflight?.restorableTenants || []}
+        error={deletionError}
         confirmationValue={deletionPreflight?.confirmation || profile?.email || ''}
       />
     </div>
