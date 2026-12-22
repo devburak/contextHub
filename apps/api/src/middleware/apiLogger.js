@@ -21,13 +21,29 @@ function recordWithoutRedis(tokenId, now) {
   });
 }
 
-async function apiLogger(request) {
+const MAX_USAGE_UNITS = 100;
+
+// Routes declare their quota cost with `config: { usageUnits: n }`. The extra
+// cost applies only to successful responses; anything else is a plain request.
+function resolveUsageUnits(request, reply) {
+  const units = request.routeOptions?.config?.usageUnits;
+  if (!Number.isInteger(units) || units < 1 || units > MAX_USAGE_UNITS) return 1;
+  return (reply?.statusCode ?? 200) < 400 ? units : 1;
+}
+
+async function apiLogger(request, reply) {
   const skipPaths = ['/health', '/favicon.ico', '/robots.txt'];
   if (skipPaths.some(path => request.url.startsWith(path))) {
     return;
   }
 
   if (request.requestLimitExceeded) {
+    return;
+  }
+
+  // Signed-in panel use is not metered. Neither are unauthenticated rejections,
+  // which carry a caller-supplied tenant ID that nobody has verified.
+  if (request.authType === 'jwt' || reply?.statusCode === 401) {
     return;
   }
 
@@ -41,12 +57,14 @@ async function apiLogger(request) {
     const { periodKey } = getFourHourPeriod(now);
     const tokenId = request.apiTokenUsageAuthorized ? request.apiToken?._id?.toString?.() : null;
 
+    const units = resolveUsageUnits(request, reply);
+
     setImmediate(() => {
       if (!localRedisClient.isEnabled()) {
         recordWithoutRedis(tokenId, now);
         return;
       }
-      localRedisClient.incrementUsageCounter(tenantId, periodKey, USAGE_KEY_TTL_SECONDS, tokenId).then((count) => {
+      localRedisClient.incrementUsageCounter(tenantId, periodKey, USAGE_KEY_TTL_SECONDS, tokenId, units).then((count) => {
         if (count === null) recordWithoutRedis(tokenId, now);
       }).catch((error) => {
         console.error('[ApiLogger] Failed to increment usage counter:', error.message);
@@ -59,3 +77,4 @@ async function apiLogger(request) {
 }
 
 module.exports = apiLogger;
+module.exports.resolveUsageUnits = resolveUsageUnits;

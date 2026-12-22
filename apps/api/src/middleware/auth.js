@@ -367,6 +367,8 @@ async function authenticate(request, reply) {
   try {
     const decoded = await verifyJwtSession(request, reply);
     if (!decoded) return;
+    // Set before the checks below so rejected panel requests stay unmetered too.
+    request.authType = 'jwt';
 
     // Token'dan user bilgisini al
     const userId = decoded.sub;
@@ -428,9 +430,8 @@ async function authenticate(request, reply) {
 
     if (!await enforceBillingWriteAccess(request, reply)) return;
 
-    if (await checkRequestLimit(request, reply)) {
-      return;
-    }
+    // Panel sessions are exempt from the monthly request quota (see apiLogger),
+    // so an exhausted tenant can still manage content and upgrade its plan.
 
     const { role: roleDoc, permissions } = await roleService.ensureRoleReference(membership, tenantId);
 
@@ -445,7 +446,6 @@ async function authenticate(request, reply) {
     request.roleLevel = roleLevel;
     request.userPermissions = permissions;
     request.userPermissionSet = new Set(expandPermissions(permissions));
-    request.authType = 'jwt';
     tenantContextStore.setContext({
       tenantId,
       userId: user._id?.toString?.()

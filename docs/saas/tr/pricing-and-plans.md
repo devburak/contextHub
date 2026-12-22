@@ -10,9 +10,9 @@ satın alma öncesinde güvenli ödeme ekranında tekrar gösterilir.
 
 | Paket | Aylık | Yıllık | Kullanıcı / owner | Depolama | API istek birimi | Satın alma |
 | --- | ---: | ---: | --- | ---: | ---: | --- |
-| Free | ₺0 | ₺0 | 1 kullanıcı / 1 owner; davet kapalı | 500 MB | 1.000 / ay | [Ücretsiz başla](/signup?returnTo=%2Fvarliklar%2Fyeni%3Fplan%3Dfree%26interval%3Dmonth) |
-| Pro | ₺499\* | ₺4.990\* | 5 kullanıcı / 2 owner | 3 GB | 50.000 / ay | [Paketi seç](/login?returnTo=%2Ffaturalandirma%3Fplan%3Dpro%26interval%3Dmonth) |
-| Pro Max | ₺1.499\* | ₺14.990\* | Sınırsız kullanıcı / 5 owner | 5 GB | 150.000 / ay | [Paketi seç](/login?returnTo=%2Ffaturalandirma%3Fplan%3Dpromax%26interval%3Dmonth) |
+| Free | ₺0 | ₺0 | 1 kullanıcı / 1 owner; davet kapalı | 500 MB | 10.000 / ay | [Ücretsiz başla](/signup?returnTo=%2Fvarliklar%2Fyeni%3Fplan%3Dfree%26interval%3Dmonth) |
+| Pro | ₺499\* | ₺4.990\* | 5 kullanıcı / 2 owner | 5 GB | 150.000 / ay | [Paketi seç](/login?returnTo=%2Ffaturalandirma%3Fplan%3Dpro%26interval%3Dmonth) |
+| Pro Max | ₺1.499\* | ₺14.990\* | Sınırsız kullanıcı / 5 owner | 50 GB | 500.000 / ay | [Paketi seç](/login?returnTo=%2Ffaturalandirma%3Fplan%3Dpromax%26interval%3Dmonth) |
 | Enterprise | Özel teklif | Özel teklif | Sözleşmeli limit | Sözleşmeli limit | Sözleşmeli veya kullanım bazlı limit | [Teklif iste](mailto:support@ctxhub.net?subject=ContextHub%20Enterprise%20teklifi) |
 
 \* TRY liste fiyatları USD liste fiyatı ve piyasa koşulları dikkate alınarak **belirli
@@ -36,8 +36,18 @@ kota ve varsa kullanıma dayalı koşullar imzalı teklif veya sözleşmede beli
 | Öncelikli/ticari destek ve müzakere edilmiş hizmet seviyeleri | — | — | — | Sözleşmeye göre |
 
 Semantic Search tüm ücretli aboneliklerin entitlement'ıdır; ayrı bir site hakkı
-oluşturmaz. Sorgular, faturalandırma ekranında ve ilgili paket koşullarında açıklandığı
-şekilde ağırlıklı istek birimi tüketebilir.
+oluşturmaz.
+
+## İstek birimi nedir?
+
+| İşlem | Birim |
+| --- | ---: |
+| API token ile veya anonim yapılan standart API isteği | 1 |
+| API token ile yapılan başarılı semantic arama sorgusu | 5 |
+| Oturum açılarak yönetim panelinden yapılan istek | 0 |
+| Edge cache'ten dönen yanıt | 0 |
+
+Kota dolduğunda API trafiği durur; yönetim paneli kullanılmaya devam eder.
 
 ## Satın alma ve yenileme
 

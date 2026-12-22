@@ -4,6 +4,8 @@ ContextHub Cloud plans can include a monthly API request quota. Integrations sho
 
 Quota is a billing and service-usage boundary. It is separate from short-window abuse throttles, authentication, permissions, and tenant suspension.
 
+Quota is measured in request units. Signed-in admin panel requests do not consume quota, and the panel stays available when the quota is exhausted. See [Pricing and plans](./pricing-and-plans.md) for the units charged per operation.
+
 ## Response headers
 
 When the monthly quota snapshot is available and a tenant-scoped request passes through the quota guard, the API returns both structured draft fields and widely supported compatibility fields.

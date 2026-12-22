@@ -15,11 +15,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Tek tenant ile keşfedin',
-        features: ['1 kullanıcı / 1 owner', '500 MB depolama', 'Ayda 1.000 API isteği'],
+        features: ['1 kullanıcı / 1 owner', '500 MB depolama', 'Ayda 10.000 istek birimi'],
       },
       en: {
         tagline: 'Explore with one tenant',
-        features: ['1 user / 1 owner', '500 MB storage', '1,000 API requests per month'],
+        features: ['1 user / 1 owner', '500 MB storage', '10,000 request units per month'],
       },
     },
   },
@@ -31,11 +31,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Üretim tenant’ları için',
-        features: ['5 kullanıcı / 2 owner', '3 GB depolama', 'Ayda 50.000 API isteği'],
+        features: ['5 kullanıcı / 2 owner', '5 GB depolama', 'Ayda 150.000 istek birimi'],
       },
       en: {
         tagline: 'For production tenants',
-        features: ['5 users / 2 owners', '3 GB storage', '50,000 API requests per month'],
+        features: ['5 users / 2 owners', '5 GB storage', '150,000 request units per month'],
       },
     },
   },
@@ -47,11 +47,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Yüksek trafik ve geniş ekipler için',
-        features: ['Sınırsız kullanıcı / 5 owner', '5 GB depolama', 'Ayda 150.000 API isteği'],
+        features: ['Sınırsız kullanıcı / 5 owner', '50 GB depolama', 'Ayda 500.000 istek birimi'],
       },
       en: {
         tagline: 'For higher traffic and larger teams',
-        features: ['Unlimited users / 5 owners', '5 GB storage', '150,000 API requests per month'],
+        features: ['Unlimited users / 5 owners', '50 GB storage', '500,000 request units per month'],
       },
     },
   },
