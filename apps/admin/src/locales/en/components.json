@@ -8,6 +8,7 @@
   "activities.action_session_revoked": "Ended their session",
   "activities.action_session_revoked_all": "Ended their sessions on all devices",
   "activities.action_session_tenant_switched": "Switched the active entity",
+  "activities.action_subscription_cancel": "Canceled the subscription",
   "activities.action_tenant_ownership_transfer": "Transferred entity ownership",
   "activities.action_user_delete": "Deleted their account",
   "activities.action_user_email_verification_failed": "Email verification failed",

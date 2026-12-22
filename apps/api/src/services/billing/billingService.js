@@ -154,7 +154,10 @@ function serializeSubscription(subscription) {
     amountMinor: subscription.amountMinor,
     currentPeriodStart: subscription.currentPeriodStart,
     currentPeriodEnd: subscription.currentPeriodEnd,
-    cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+    cancelAtPeriodEnd: Boolean(subscription.cancelAtPeriodEnd),
+    cancellationPending: Boolean(subscription.cancellationRequestedAt) && !subscription.cancelAtPeriodEnd
+      && !['canceled', 'expired'].includes(subscription.status),
+    selfServiceCancel: subscription.provider !== 'manual' && Boolean(subscription.externalSubscriptionId),
     gracePeriodEndsAt: subscription.gracePeriodEndsAt,
     plan: subscription.planId ? { slug: subscription.planId.slug, name: subscription.planId.name } : null,
   };
@@ -428,6 +431,12 @@ async function createCheckout(tenantId, priceReference, {
     }),
     BillingAccount.findOne({ accountId: account._id }).select('+taxId +taxIdEncrypted'),
   ]);
+  if (activeSubscription?.cancelAtPeriodEnd) {
+    const error = new Error('İptal ettiğiniz abonelik dönem sonuna kadar sürüyor. Dönem bitince yeniden paket alabilirsiniz.');
+    error.code = 'CancellationScheduled';
+    error.statusCode = 409;
+    throw error;
+  }
   if (activeSubscription) {
     const error = new Error('Use the customer portal to change an active subscription');
     error.code = 'PortalRequired';
@@ -800,6 +809,7 @@ async function completeIyzicoCheckout(checkoutToken) {
       throw unavailable;
     }
     const status = data.subscriptionStatus === 'ACTIVE' ? 'active' : 'pending';
+    const previous = await BillingSubscription.findOne({ tenantId: session.tenantId });
     const subscription = await BillingSubscription.findOneAndUpdate(
       { tenantId: session.tenantId },
       { $set: {
@@ -816,6 +826,20 @@ async function completeIyzicoCheckout(checkoutToken) {
         currentPeriodStart: epochDate(data.startDate) || new Date(),
         currentPeriodEnd: epochDate(data.endDate),
         lastProviderEventAt: null,
+        providerCheckedAt: null,
+        // One row per tenant is reused. Nothing from an earlier cancellation or
+        // upgrade may act on the agreement that was just paid.
+        previousExternalSubscriptionId: previous?.externalSubscriptionId
+          && previous.externalSubscriptionId !== data.referenceCode ? previous.externalSubscriptionId : null,
+        planChangeId: null,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        cancellationRequestId: null,
+        cancellationRequestedAt: null,
+        cancellationEffectiveFrom: null,
+        cancellationAttempts: 0,
+        cancellationLastError: '',
+        gracePeriodEndsAt: null,
       } },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );

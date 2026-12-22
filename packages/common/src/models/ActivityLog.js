@@ -52,6 +52,7 @@ const activityLogSchema = new Schema({
       'tenant.restore',
       'tenant.purge',
       'tenant.ownership.transfer',
+      'subscription.cancel',
       'membership.join',
       'membership.leave',
       'content.create',

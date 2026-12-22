@@ -282,8 +282,11 @@ async function restoreTenant(tenantId, userId, payload = {}, request = null) {
   const now = new Date();
   const warnings = [];
   const subscription = await BillingSubscription.findOne({ tenantId });
-  const cancellationWasRequested = Boolean(subscription?.cancellationRequestedAt)
-    || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription?.status);
+  // A subscription cancelled for the end of a paid period still covers that period.
+  const paidUntilLater = Boolean(subscription?.cancelAtPeriodEnd)
+    && ['active', 'trialing'].includes(subscription.status) && subscription.currentPeriodEnd > now;
+  const cancellationWasRequested = !paidUntilLater && (Boolean(subscription?.cancellationRequestedAt)
+    || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription?.status));
   if (cancellationWasRequested) {
     await tenantSubscriptionService.applyPlanToTenant(tenant, 'free');
   }
@@ -467,9 +470,7 @@ async function reconcileDeletedTenantControls() {
     if (subscription?.cancellationRequestedAt
         && !TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)
         && !subscription.cancelAtPeriodEnd) {
-      const cancellation = await billingCancellationService.requestTenantCancellation(tenant._id, {
-        effectiveFrom: 'immediately',
-      });
+      const cancellation = await billingCancellationService.requestTenantCancellation(tenant._id);
       if (cancellation.error) warnings.push(`billing: ${cancellation.error}`);
     }
 

@@ -8,6 +8,7 @@
   "activities.action_session_revoked": "Oturumunu sonlandırdı",
   "activities.action_session_revoked_all": "Tüm cihazlardaki oturumlarını sonlandırdı",
   "activities.action_session_tenant_switched": "Aktif varlığı değiştirdi",
+  "activities.action_subscription_cancel": "Aboneliği iptal etti",
   "activities.action_tenant_ownership_transfer": "Varlık sahipliğini devretti",
   "activities.action_user_delete": "Hesabını sildi",
   "activities.action_user_email_verification_failed": "E-posta doğrulaması başarısız oldu",

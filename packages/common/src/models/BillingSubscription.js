@@ -39,6 +39,7 @@ const billingSubscriptionSchema = new Schema({
   scheduledPlanId: { type: Schema.Types.ObjectId, ref: 'SubscriptionPlan', default: null },
   scheduledPlanPriceId: { type: Schema.Types.ObjectId, ref: 'PlanPrice', default: null },
   lastProviderEventAt: { type: Date, default: null },
+  providerCheckedAt: { type: Date, default: null },
 }, {
   timestamps: true,
   skipTenantEnforcement: true,

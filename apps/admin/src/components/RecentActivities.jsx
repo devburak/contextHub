@@ -32,6 +32,7 @@ const activityDescriptionKeys = {
   'session.revoked.all': 'activities.action_session_revoked_all',
   'session.tenant.switched': 'activities.action_session_tenant_switched',
   'tenant.ownership.transfer': 'activities.action_tenant_ownership_transfer',
+  'subscription.cancel': 'activities.action_subscription_cancel',
   'api_token.created': 'activities.action_api_token_created',
   'api_token.updated': 'activities.action_api_token_updated',
   'api_token.deleted': 'activities.action_api_token_deleted',
@@ -48,6 +49,7 @@ const activityIcons = {
   'user.profile.update': { icon: UserIcon, color: 'text-blue-600', bg: 'bg-blue-100' },
   'user.delete': { icon: UserIcon, color: 'text-red-600', bg: 'bg-red-100' },
   'tenant.ownership.transfer': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'subscription.cancel': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
 }
 
 const formatRelativeTime = (date, t) => {

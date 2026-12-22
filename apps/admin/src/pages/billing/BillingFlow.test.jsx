@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { confirmPlanChange, createBillingCheckout, createBillingPortal, fetchBillingCheckoutStatus, fetchPlanChangeStatus } from '../../lib/api/billing.js'
+import { cancelSubscription, confirmPlanChange, createBillingCheckout, createBillingPortal, fetchBillingCheckoutStatus, fetchPlanChangeStatus } from '../../lib/api/billing.js'
 import Billing from './Billing.jsx'
 
 const sessionRefresh = vi.hoisted(() => vi.fn(async () => {}))
@@ -28,7 +28,7 @@ vi.mock('../../components/CountryCombobox.jsx', () => ({
 vi.mock('../../lib/api/billing.js', () => ({
   createBillingCheckout: vi.fn(), fetchBillingCheckoutStatus: vi.fn(),
   createBillingPortal: vi.fn(), fetchBillingOverview: vi.fn(), updateBillingProfile: vi.fn(), billingInvoiceDocumentUrl: vi.fn(),
-  createPlanChangeQuote: vi.fn(), confirmPlanChange: vi.fn(), fetchPlanChangeStatus: vi.fn(),
+  cancelSubscription: vi.fn(), createPlanChangeQuote: vi.fn(), confirmPlanChange: vi.fn(), fetchPlanChangeStatus: vi.fn(),
 }))
 
 function overview() {
@@ -82,6 +82,45 @@ describe('billing checkout intent', () => {
     delete globalThis.IS_REACT_ACT_ENVIRONMENT
     vi.clearAllMocks()
     vi.useRealTimers()
+  })
+
+  const activePro = (extra = {}) => ({
+    ...overview(),
+    tenant: { id: 'tenant-1', name: 'Canary', status: 'active', plan: { slug: 'pro', name: 'Pro' } },
+    subscription: { status: 'active', interval: 'month', currentPeriodEnd: '2027-01-10T00:00:00Z', selfServiceCancel: true, ...extra },
+  })
+  const findButton = (text) => Array.from(container.querySelectorAll('button')).find((button) => button.textContent.includes(text))
+
+  it('cancels only after the customer confirms in the dialog', async () => {
+    queryData = activePro()
+    cancelSubscription.mockResolvedValue({ status: 'scheduled', effectiveAt: '2027-01-10T00:00:00Z' })
+    await act(async () => root.render(<Billing />))
+    await act(async () => findButton('billing.cancel.open').click())
+    expect(cancelSubscription).not.toHaveBeenCalled()
+    await act(async () => findButton('billing.cancel.confirm').click())
+    expect(cancelSubscription).toHaveBeenCalledTimes(1)
+    expect(refetch).toHaveBeenCalled()
+    expect(container.querySelector('#cancel-subscription-title')).toBeNull()
+  })
+
+  it('keeps the dialog open with the reason when cancellation fails', async () => {
+    queryData = activePro()
+    cancelSubscription.mockRejectedValue({ response: { data: { message: 'provider down' } } })
+    await act(async () => root.render(<Billing />))
+    await act(async () => findButton('billing.cancel.open').click())
+    await act(async () => findButton('billing.cancel.confirm').click())
+    expect(container.querySelector('dialog [role="alert"]').textContent).toBe('provider down')
+  })
+
+  it.each([
+    [{ cancelAtPeriodEnd: true }, 'billing.cancel.scheduled'],
+    [{ cancellationPending: true }, 'billing.cancel.pending'],
+  ])('shows the cancellation state instead of the button: %o', async (extra, text) => {
+    queryData = activePro(extra)
+    await act(async () => root.render(<Billing />))
+    expect(container.textContent).toContain(text)
+    expect(findButton('billing.cancel.open')).toBeUndefined()
+    expect(findButton('billing.manage.card').disabled).toBe(true)
   })
 
   it('shows USD until TR is selected and keeps the form usable through overview refreshes', async () => {
