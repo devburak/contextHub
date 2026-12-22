@@ -167,6 +167,15 @@ describe('iyzico subscription cancellation', () => {
       expect(tenant.plan).toBe('free');
     });
 
+    it('asks iyzico about a subscription once in 24 hours', async () => {
+      await lifecycle.syncIyzicoSubscriptions(NOW);
+      const dayAgo = new Date(NOW.getTime() - 24 * 60 * 60 * 1000);
+      const due = [{ providerCheckedAt: null }, { providerCheckedAt: { $lte: dayAgo } }];
+      expect(BillingSubscription.find.mock.calls[0][0].$or).toEqual(due);
+      expect(BillingSubscription.findOneAndUpdate.mock.calls[0][0].$or).toEqual(due);
+      expect(subscription.providerCheckedAt).toEqual(NOW);
+    });
+
     it('only corrects the period of a healthy subscription', async () => {
       expect(await lifecycle.syncIyzicoSubscriptions(NOW)).toEqual({ checked: 1, ended: 0 });
       expect(subscription).toMatchObject({ cancelAtPeriodEnd: false, cancellationRequestedAt: null, currentPeriodEnd: PERIOD_END });
