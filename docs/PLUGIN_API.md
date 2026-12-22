@@ -151,6 +151,19 @@ plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor 
 katkilarini ve bunlarin fail-fast kontrolunu ekler. Hosted composition
 commercial admin kaynagini local workspace'ten verir; private npm registry gerekmez.
 
+## Istek birimi
+
+Tenant kotasi istek birimiyle sayilir. Varsayilan maliyet 1'dir. Pahali bir route,
+maliyetini Fastify route config'inde 1-100 arasi tamsayi olarak bildirir:
+
+```js
+app.post('/query', { preHandler, config: { usageUnits: 5 } }, handler)
+```
+
+Bildirilen maliyet yalniz basarili (`< 400`) API token veya anonim isteklere uygulanir;
+hatali yanit 1 birimdir. Admin oturumu ile yapilan istekler ve `401` yanitlari sayilmaz.
+Gecersiz deger 1 kabul edilir. Bu alani tanimayan eski core surumleri degeri yok sayar.
+
 ## Guvenlik siniri
 
 - Manifest yollarini yalniz deploy composition belirler.

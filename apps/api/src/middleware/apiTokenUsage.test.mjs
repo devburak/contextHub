@@ -69,7 +69,7 @@ describe('API token request usage', () => {
 
     await apiLogger(request);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(increment).toHaveBeenCalledWith('tenant-1', expect.any(String), expect.any(Number), 'token-1');
+    expect(increment).toHaveBeenCalledWith('tenant-1', expect.any(String), expect.any(Number), 'token-1', 1);
   });
 
   it('uses a throttled background MongoDB update when Redis is unavailable', async () => {

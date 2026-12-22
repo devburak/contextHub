@@ -4,6 +4,8 @@ ContextHub Cloud planları aylık API istek kotası içerebilir. Entegrasyonlar 
 
 Kota bir billing ve servis-kullanım sınırıdır. Kısa pencereli abuse throttle, authentication, permission ve tenant suspension'dan ayrıdır.
 
+Kota istek birimiyle ölçülür. Yönetim paneli oturumundan yapılan istekler kotadan düşmez ve kota dolduğunda panel açık kalır. İşlem başına birimler için [Fiyatlandırma ve paketler](./pricing-and-plans.md) sayfasına bakın.
+
 ## Response header'ları
 
 Aylık kota snapshot'ı erişilebilir olduğunda ve tenant-scoped istek quota guard'dan geçtiğinde API hem yapılandırılmış draft alanlarını hem yaygın compatibility alanlarını döndürür.

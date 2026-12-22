@@ -135,7 +135,7 @@ tenantSchema.methods.getLimit = async function(limitType) {
     userLimit: 1,
     ownerLimit: 1,
     storageLimit: 500 * 1024 * 1024, // 500 MB
-    monthlyRequestLimit: 1000,
+    monthlyRequestLimit: 10000,
   };
   
   return Object.prototype.hasOwnProperty.call(defaultLimits, limitType)
