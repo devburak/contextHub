@@ -157,18 +157,12 @@ class UserService {
       throw error;
     }
 
-    // Şifre güncelleniyorsa hash'le
-    if (updates.password) {
-      updates.password = await bcrypt.hash(updates.password, 10);
+    // Yalnızca profil alanları yazılır; istek gövdesindeki diğer alanlar yok sayılır.
+    const $set = { updatedAt: new Date() };
+    for (const field of ['email', 'firstName', 'lastName']) {
+      if (typeof updates[field] === 'string') $set[field] = updates[field].trim();
     }
-
-    const updatePayload = {
-      $set: { ...updates, updatedAt: new Date() }
-    };
-
-    if (updates.password) {
-      updatePayload.$inc = { tokenVersion: 1 };
-    }
+    const updatePayload = { $set };
 
     const user = await User.findOneAndUpdate(
       { _id: userId, tenantId },

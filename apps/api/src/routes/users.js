@@ -176,7 +176,8 @@ async function userRoutes(fastify) {
           email: { type: 'string', format: 'email' },
           firstName: { type: 'string', minLength: 1 },
           lastName: { type: 'string', minLength: 1 }
-        }
+        },
+        additionalProperties: false
       },
       querystring: {
         type: 'object',
