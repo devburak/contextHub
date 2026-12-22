@@ -4,7 +4,7 @@ const billingCancellationService = require('./billingCancellationService');
 const { isBillingProviderEnabled } = require('../../lib/billingConfig');
 const { ENDED_STATUSES, accessEnd, agreementReferences, latestPaidPeriod, readAgreement } = require('./iyzicoAgreement');
 
-const PROVIDER_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const PROVIDER_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const PROVIDER_OUTAGE_PATIENCE_MS = 3 * 86400000;
 
 // iyzico only notifies us about orders. An agreement cancelled or expired on its
