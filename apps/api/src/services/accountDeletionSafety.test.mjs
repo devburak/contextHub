@@ -115,12 +115,4 @@ describe('account deletion safety', () => {
     expect(Membership.updateMany).not.toHaveBeenCalled();
     await expect(remove()).resolves.toMatchObject({ success: true });
   });
-
-  it('marks an address changed from the profile as unproven', async () => {
-    User.findById.mockResolvedValue(user);
-    await userService.updateOwnProfile(user._id, { email: ' OWNER@example.test ' });
-    expect(user.emailChangedAt).toBeUndefined();
-    await userService.updateOwnProfile(user._id, { email: 'other@example.test' });
-    expect(user.emailChangedAt).toBeInstanceOf(Date);
-  });
 });

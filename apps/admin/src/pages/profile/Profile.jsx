@@ -10,6 +10,7 @@ import { useToast } from '../../contexts/ToastContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import { PERMISSION_LABELS } from '../../constants/permissionLabels.js'
 import MfaSettings from '../../components/MfaSettings.jsx'
+import ChangeEmailModal from '../../components/ChangeEmailModal.jsx'
 import DeleteAccountModal from '../../components/DeleteAccountModal.jsx'
 import LanguageSwitcher from '../../components/LanguageSwitcher.jsx'
 import GoogleIcon from '../../components/GoogleIcon.jsx'
@@ -55,6 +56,7 @@ export default function Profile() {
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deletionPreflight, setDeletionPreflight] = useState(null)
   const [deletionError, setDeletionError] = useState('')
+  const [showEmailModal, setShowEmailModal] = useState(false)
 
   // Görevi bırakma state'leri
   const [leavingMembership, setLeavingMembership] = useState(null)
@@ -100,8 +102,7 @@ export default function Profile() {
   const { register, handleSubmit, reset, formState } = useForm({
     defaultValues: {
       firstName: '',
-      lastName: '',
-      email: ''
+      lastName: ''
     }
   })
 
@@ -109,8 +110,7 @@ export default function Profile() {
     if (profile) {
       reset({
         firstName: profile.firstName || '',
-        lastName: profile.lastName || '',
-        email: profile.email || ''
+        lastName: profile.lastName || ''
       })
     }
   }, [profile, reset])
@@ -128,6 +128,18 @@ export default function Profile() {
     } catch (error) {
       toast.error(describeError(error, 'profile.save_error'))
     }
+  }
+
+  const handleEmailChanged = async ({ email, signedOut }) => {
+    setShowEmailModal(false)
+    toast.success(t('profile.email_change_success'))
+    if (signedOut) {
+      logout()
+      navigate('/auth/login')
+      return
+    }
+    updateUserProfile({ ...(profile || {}), email })
+    await queryClient.invalidateQueries({ queryKey: ['currentUser'] })
   }
 
   const handleDeleteAccount = async () => {
@@ -408,12 +420,23 @@ export default function Profile() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700">{t('profile.email')}</label>
-                    <input
-                      type="email"
-                      {...register('email', { required: true })}
-                      className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                    />
+                    <label htmlFor="profile-email" className="block text-sm font-medium text-gray-700">{t('profile.email')}</label>
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        id="profile-email"
+                        type="email"
+                        readOnly
+                        value={profile?.email || ''}
+                        className="block w-full rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-gray-600 shadow-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEmailModal(true)}
+                        className="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                      >
+                        {t('profile.email_change')}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
@@ -826,6 +849,10 @@ export default function Profile() {
             </div>
           </div>
         </div>
+      )}
+
+      {showEmailModal && (
+        <ChangeEmailModal onClose={() => setShowEmailModal(false)} onChanged={handleEmailChanged} />
       )}
 
       {/* Hesap Silme Modal */}

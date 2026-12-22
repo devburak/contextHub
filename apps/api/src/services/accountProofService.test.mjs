@@ -50,9 +50,6 @@ describe('account proof methods', () => {
     ['a legacy Google account with unknown password state', { passwordSet: undefined }, ['password', 'email_code']],
     ['a password account', { googleSubject: undefined, passwordSet: undefined }, ['password']],
     ['an unverified address', { isEmailVerified: false }, ['password']],
-    ['an address changed after it was verified', { emailChangedAt: new Date('2026-02-01') }, ['password']],
-    ['a changed address that was verified again',
-      { emailChangedAt: new Date('2026-02-01'), emailVerifiedAt: new Date('2026-02-02') }, ['email_code']],
   ])('%s', (_label, overrides, expected) => {
     expect(methodsFor(googleUser(overrides))).toEqual(expected);
   });

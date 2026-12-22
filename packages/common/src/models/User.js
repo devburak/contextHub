@@ -28,8 +28,6 @@ const userSchema = new Schema({
   },
   isEmailVerified: { type: Boolean, default: false },
   emailVerifiedAt: { type: Date },
-  // Profilden son adres değişikliği; emailVerifiedAt daha eskiyse yeni adres kanıtlanmamıştır.
-  emailChangedAt: { type: Date },
   emailVerificationToken: { type: String },
   emailVerificationTokenExpiresAt: { type: Date },
   lastLoginAt: { type: Date },

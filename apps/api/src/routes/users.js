@@ -1,6 +1,8 @@
 const userService = require('../services/userService');
 const { PASSWORD_MIN_LENGTH } = require('../lib/passwordPolicy');
 const accountProofService = require('../services/accountProofService');
+const emailChangeService = require('../services/emailChangeService');
+const { setSessionCookie } = require('../services/sessionSecurity');
 const roleService = require('../services/roleService');
 const AuthService = require('../services/authService');
 const { 
@@ -177,7 +179,8 @@ async function userRoutes(fastify) {
           email: { type: 'string', format: 'email' },
           firstName: { type: 'string', minLength: 1 },
           lastName: { type: 'string', minLength: 1 }
-        }
+        },
+        additionalProperties: false
       },
       querystring: {
         type: 'object',
@@ -217,6 +220,9 @@ async function userRoutes(fastify) {
     } catch (error) {
       if (error.code === 11000) {
         return reply.code(409).send({ error: 'Email already exists' });
+      }
+      if (error.code === 'EmailChangeVerificationRequired') {
+        return reply.code(400).send({ error: error.code, message: error.message });
       }
       return reply.code(500).send({ error: 'Internal server error', message: error.message });
     }
@@ -482,7 +488,7 @@ async function userRoutes(fastify) {
       if (error.code === 11000) {
         return reply.code(409).send({ error: 'Email already exists' });
       }
-      return reply.code(400).send({ error: 'ProfileUpdateFailed', message: error.message });
+      return reply.code(400).send({ error: error.code || 'ProfileUpdateFailed', message: error.message });
     }
   });
 
@@ -572,6 +578,76 @@ async function userRoutes(fastify) {
         message: error.message,
         retryAfterSeconds: error.retryAfterSeconds,
       });
+    }
+  });
+
+  // POST /users/me/email-change - Kimliği doğrula ve yeni adrese kod gönder
+  fastify.post('/users/me/email-change', {
+    config: { rateLimit: { max: 5, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['newEmail'],
+        anyOf: accountProofService.proofBodyAnyOf,
+        properties: {
+          ...accountProofService.proofBodyProperties,
+          newEmail: { type: 'string', format: 'email', maxLength: 254 },
+        },
+      },
+    },
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await emailChangeService.requestChange(request.user._id, request.body));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+    }
+  });
+
+  // POST /users/me/email-change/confirm - Yeni adresteki kodla değişikliği tamamla
+  fastify.post('/users/me/email-change/confirm', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['newEmail', 'challengeToken', 'code'],
+        properties: {
+          newEmail: { type: 'string', format: 'email', maxLength: 254 },
+          challengeToken: accountProofService.proofBodyProperties.challengeToken,
+          code: accountProofService.proofBodyProperties.code,
+        },
+      },
+    },
+  }, async function(request, reply) {
+    let user;
+    try {
+      reply.header('Cache-Control', 'no-store');
+      user = await emailChangeService.confirmChange(request.user._id, request.body, request);
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+      });
+    }
+    // Değişiklik tüm oturumları kapatır; bu cihazdaki oturum yenilenir.
+    try {
+      const payload = request.authPayload || {};
+      const session = await new AuthService(fastify).completeLogin(user, payload.tenantId || null, request, {
+        mfaVerified: true, primaryAuth: payload.primaryAuth, authAt: payload.authAt, mfaAt: payload.mfaAt,
+      });
+      setSessionCookie(reply, session.token);
+      return reply.send({ email: user.email, signedOut: false });
+    } catch (error) {
+      request.log.error({ err: error }, 'Session renewal after e-mail change failed');
+      return reply.send({ email: user.email, signedOut: true });
     }
   });
 

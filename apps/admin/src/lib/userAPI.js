@@ -179,6 +179,17 @@ export const userAPI = {
   },
 
   // Hesabı anonimleştir ve üyelikleri sonlandır
+  // Kimlik kanıtıyla yeni adrese kod ister; adres onaylanana kadar değişmez.
+  requestEmailChange: async (payload) => {
+    const { data } = await apiClient.post('/users/me/email-change', payload)
+    return data
+  },
+
+  confirmEmailChange: async (payload) => {
+    const { data } = await apiClient.post('/users/me/email-change/confirm', payload)
+    return data
+  },
+
   // payload: şifre ya da { challengeToken, code } + confirmation
   deleteAccount: async (payload) => {
     const { data } = await apiClient.delete('/users/me', { data: payload })

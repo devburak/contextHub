@@ -23,6 +23,16 @@ const SUPPORTED_UI_LANGUAGES = ['tr', 'en'];
 const { ROLE_KEYS } = rbac;
 const SOFT_DELETED_TENANT_STATUSES = new Set(['deletion_pending', 'deleted']);
 
+// Eski istemciler profili adresle birlikte gönderir; aynı adres sorun değildir.
+// Değişiklik yalnızca emailChangeService üzerinden, doğrulanarak yapılır.
+function assertSameEmail(user, email) {
+  if (String(email || '').trim().toLowerCase() === user.email) return;
+  const error = new Error('E-posta adresi yalnızca doğrulanarak değiştirilebilir');
+  error.code = 'EmailChangeVerificationRequired';
+  error.statusCode = 400;
+  throw error;
+}
+
 class UserService {
   async getUserById(userId, tenantId) {
     return await User.findOne({ _id: userId, tenantId }).select('-password');
@@ -160,18 +170,17 @@ class UserService {
       throw error;
     }
 
-    // Şifre güncelleniyorsa hash'le
-    if (updates.password) {
-      updates.password = await bcrypt.hash(updates.password, 10);
+    // Yalnızca profil alanları; istek gövdesi olduğu gibi yazılırsa platformRole
+    // gibi yetki alanları da değiştirilebilir.
+    const $set = { updatedAt: new Date() };
+    for (const field of ['firstName', 'lastName']) {
+      if (typeof updates[field] === 'string') $set[field] = updates[field].trim();
     }
-
-    const updatePayload = {
-      $set: { ...updates, updatedAt: new Date() }
-    };
-
-    if (updates.password) {
-      updatePayload.$inc = { tokenVersion: 1 };
+    if (Object.prototype.hasOwnProperty.call(updates, 'email')) {
+      const current = await User.findById(userId);
+      if (current) assertSameEmail(current, updates.email);
     }
+    const updatePayload = { $set };
 
     const user = await User.findOneAndUpdate(
       { _id: userId, tenantId },
@@ -252,7 +261,8 @@ class UserService {
       return null;
     }
 
-    const allowedFields = ['firstName', 'lastName', 'email'];
+    const allowedFields = ['firstName', 'lastName'];
+    if (Object.prototype.hasOwnProperty.call(updates, 'email')) assertSameEmail(user, updates.email);
     let hasChanges = false;
 
     // Dil tercihi ayrı ele alınıyor: serbest metin değil, kapalı bir kümedir.
@@ -273,9 +283,6 @@ class UserService {
       if (Object.prototype.hasOwnProperty.call(updates, field)) {
         const nextValue = updates[field];
         if (typeof nextValue === 'string') {
-          if (field === 'email' && nextValue.trim().toLowerCase() !== user.email) {
-            user.emailChangedAt = new Date();
-          }
           user[field] = nextValue.trim();
         } else if (nextValue === null) {
           user[field] = undefined;

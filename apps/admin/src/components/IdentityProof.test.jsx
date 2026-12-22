@@ -2,11 +2,12 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ChangeEmailModal from './ChangeEmailModal.jsx'
 import DeleteAccountModal from './DeleteAccountModal.jsx'
 import IdentityProof from './IdentityProof.jsx'
 import { userAPI } from '../lib/userAPI.js'
 
-vi.mock('../lib/userAPI.js', () => ({ userAPI: { getVerificationMethods: vi.fn(), sendVerificationCode: vi.fn() } }))
+vi.mock('../lib/userAPI.js', () => ({ userAPI: { getVerificationMethods: vi.fn(), sendVerificationCode: vi.fn(), requestEmailChange: vi.fn(), confirmEmailChange: vi.fn() } }))
 vi.mock('../lib/useApiError.js', () => {
   const describeError = (error) => error.response?.data?.error || 'unknown'
   return { useApiError: () => describeError }
@@ -102,5 +103,29 @@ describe('account deletion window', () => {
     await open({ ownedTenants: [{ name: 'Acme' }] })
     expect(document.querySelector('a').getAttribute('href')).toBe('/varliklar')
     expect(userAPI.getVerificationMethods).not.toHaveBeenCalled()
+  })
+})
+
+describe('e-mail change window', () => {
+  it('changes the address only after the code from the new address', async () => {
+    userAPI.getVerificationMethods.mockResolvedValue({ methods: ['password'], maskedEmail: 'o***@example.test' })
+    userAPI.requestEmailChange.mockResolvedValue({ challengeToken: TOKEN })
+    userAPI.confirmEmailChange
+      .mockRejectedValueOnce({ response: { data: { error: 'AccountProofCodeInvalid' } } })
+      .mockResolvedValueOnce({ email: 'new@example.test', signedOut: false })
+    const onChanged = vi.fn()
+    await render(<ChangeEmailModal onClose={vi.fn()} onChanged={onChanged} />)
+    await type(document.querySelector('input[type=email]'), 'new@example.test')
+    await type(document.querySelector('input[type=password]'), 'secret')
+    await click(button('profile.email_change_continue'))
+    expect(userAPI.requestEmailChange).toHaveBeenCalledWith({ currentPassword: 'secret', newEmail: 'new@example.test' })
+    expect(onChanged).not.toHaveBeenCalled()
+
+    await type(document.querySelector('input[autocomplete="one-time-code"]'), '123456')
+    await click(button('profile.email_change_confirm'))
+    expect(document.querySelector('[role=alert]').textContent).toBe('AccountProofCodeInvalid')
+    await click(button('profile.email_change_confirm'))
+    expect(userAPI.confirmEmailChange).toHaveBeenLastCalledWith({ newEmail: 'new@example.test', challengeToken: TOKEN, code: '123456' })
+    expect(onChanged).toHaveBeenCalledWith({ email: 'new@example.test', signedOut: false })
   })
 })
