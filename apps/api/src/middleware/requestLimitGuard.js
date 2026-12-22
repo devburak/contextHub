@@ -167,6 +167,11 @@ async function checkRequestLimit(request, reply) {
   const lang = resolveLanguage(request);
 
   request.requestLimitExceeded = true;
+  request.log?.warn?.({
+    event: 'RequestLimitExceeded',
+    tenantId: String(tenantId),
+    periodKey: flag.periodKey ?? null,
+  }, 'Tenant request quota exceeded');
 
   reply.code(429).send({
     error: 'RequestLimitExceeded',
