@@ -27,7 +27,11 @@ describe('verified e-mail change', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(bcrypt, 'compare').mockImplementation(async () => passwordOk);
     vi.spyOn(mailService, 'sendMail').mockResolvedValue({ messageId: '1' });
-    vi.spyOn(ActivityLog, 'create').mockResolvedValue({});
+    vi.spyOn(ActivityLog, 'create').mockImplementation(async (fields) => {
+      const entry = new ActivityLog(fields);
+      await entry.validate();
+      return entry;
+    });
     vi.spyOn(User, 'findById').mockImplementation(async () => user);
     vi.spyOn(User, 'exists').mockResolvedValue(null);
     vi.spyOn(User, 'findOneAndUpdate').mockImplementation(async (_q, u) => ({ ...user, ...u.$set }));
@@ -75,6 +79,8 @@ describe('verified e-mail change', () => {
     expect(update.$set).toMatchObject({ email: NEW, isEmailVerified: true, resetPasswordToken: null, emailVerificationToken: null });
     expect(update.$inc).toEqual({ tokenVersion: 1 });
     expect(lastMail().to).toBe(OLD);
+    expect(ActivityLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'user.email.change' }));
+    expect(console.error).not.toHaveBeenCalled();
     await expect(emailChange.confirmChange(user._id, payload)).rejects.toMatchObject({ code: 'AccountProofCodeExpired' });
   });
 

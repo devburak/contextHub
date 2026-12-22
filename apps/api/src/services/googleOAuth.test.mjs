@@ -49,6 +49,19 @@ describe('Google OAuth security',()=>{
   expect((await google.consume(request,prefix)).verifier).toBe(record.verifier);
   await expect(google.consume(request,prefix)).rejects.toThrow('GOOGLE_INVALID_STATE');
  });
+ it('uses a separate localhost browser cookie only in the staging development profile', async () => {
+  configure();
+  vi.stubEnv('NODE_ENV', 'development');
+  vi.stubEnv('AUTH_SESSION_COOKIE_NAME', 'ctx_session_test');
+  vi.stubEnv(prefix + '_REDIRECT_URI', 'http://localhost:13464/api/auth/google/callback');
+  vi.spyOn(User.db, 'collection').mockReturnValue({ insertOne: vi.fn() });
+  const headers = {}, reply = { header: (key, value) => { headers[key] = value; return reply; } };
+  await google.begin({ reply, prefix, scope: 'openid email profile' });
+  expect(headers['Set-Cookie']).toMatch(/^ctx_google_flow_test=.+; Path=\/; HttpOnly; SameSite=Lax;/);
+  vi.stubEnv('NODE_ENV', 'production');
+  await google.begin({ reply, prefix, scope: 'openid email profile' });
+  expect(headers['Set-Cookie']).toMatch(/^__Host-ctx_google_flow=.+; Path=\/; HttpOnly; Secure; SameSite=Lax;/);
+ });
  it('checks signed ID token audience, issuer, expiry, nonce and verified email',async()=>{
   configure();const {privateKey,publicKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
   const key={...publicKey.export({format:'jwk'}),kid:'test-key'};
