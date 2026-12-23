@@ -1,6 +1,7 @@
 const { Category } = require('@contexthub/common')
 const mongoose = require('mongoose')
 
+const contentMarkdown = require('./contentMarkdown/queue')
 const ObjectId = mongoose.Types.ObjectId
 
 const TURKISH_CHAR_MAP = {
@@ -187,6 +188,10 @@ async function updateCategory({ tenantId, categoryId, userId, payload }) {
     throw new Error('Category update failed')
   }
 
+  if (update.name !== undefined && update.name !== category.name) {
+    contentMarkdown.relatedChanged(tenantId, { categories: category._id })
+  }
+
   if (parentChanged) {
     await updateDescendantAncestors(updated)
   }
@@ -227,6 +232,7 @@ async function deleteCategory({ tenantId, categoryId, cascade = true }) {
   }
 
   const result = await Category.deleteMany({ tenantId, _id: { $in: idsToDelete } })
+  contentMarkdown.relatedChanged(tenantId, { categories: { $in: idsToDelete } })
 
   return { deleted: result.deletedCount || 0 }
 }
@@ -410,6 +416,7 @@ async function mergeCategories({ tenantId, sourceId, targetId, userId }) {
 
   // 3. Delete the source category
   await Category.deleteOne({ _id: sourceId, tenantId })
+  contentMarkdown.relatedChanged(tenantId, { categories: target._id })
 
   const updatedContents = typeof contentAddResult?.matchedCount === 'number'
     ? contentAddResult.matchedCount

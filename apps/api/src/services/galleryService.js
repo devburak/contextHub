@@ -1,7 +1,13 @@
 const { Gallery, Media } = require('@contexthub/common');
 const mongoose = require('mongoose');
+const contentMarkdown = require('./contentMarkdown/queue');
 
 const ObjectId = mongoose.Types.ObjectId;
+
+function linkedContentsChanged(tenantId, ...galleries) {
+  const ids = galleries.flatMap((gallery) => gallery?.linkedContentIds || []);
+  if (ids.length) contentMarkdown.relatedChanged(tenantId, { _id: { $in: ids } });
+}
 
 function normaliseObjectId(value) {
   if (!value) return null;
@@ -172,6 +178,7 @@ class GalleryService {
       createdBy: normaliseObjectId(userId),
       updatedBy: normaliseObjectId(userId)
     });
+    linkedContentsChanged(tenantId, doc);
 
     return this.getGallery({ tenantId, galleryId: doc._id });
   }
@@ -211,16 +218,18 @@ class GalleryService {
       update.updatedBy = normaliseObjectId(userId);
     }
 
-    const result = await Gallery.findOneAndUpdate(
+    const previous = await Gallery.findOneAndUpdate(
       { _id: galleryId, tenantId },
       { $set: update },
-      { new: true }
+      { new: false }
     ).lean();
 
-    if (!result) {
+    if (!previous) {
       throw new Error('Gallery not found');
     }
 
+    const result = await Gallery.findOne({ _id: galleryId, tenantId }).lean();
+    linkedContentsChanged(tenantId, previous, result);
     return attachMediaData(result);
   }
 

@@ -10,6 +10,10 @@ const contentSchema = new Schema({
   summary: { type: String, default: '' },
   lexical: { type: Schema.Types.Mixed },
   html: { type: String },
+  // The body was replaced as HTML only, so `lexical` holds an older text.
+  lexicalStale: { type: Boolean, default: undefined },
+  // Kept out of the public Markdown files even when the tenant publishes them.
+  markdownExcluded: { type: Boolean, default: undefined },
   featuredMediaId: { type: Schema.Types.ObjectId, ref: 'Media' },
   categories: [{ type: Schema.Types.ObjectId, ref: 'Category' }],
   tags: [{ type: Schema.Types.ObjectId, ref: 'Tag' }],

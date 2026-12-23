@@ -6,6 +6,7 @@ const { sendNotificationEmail } = require('../utils/mailUtils');
 const { eligible } = require('./mediaPresentation');
 const { problem, provision, provisionSharedPath, disconnect } = require('./mediaDomainCloudflare');
 const { purgeTenantCache } = require('./edgeCachePurgeService');
+const contentMarkdown = require('./contentMarkdown/queue');
 
 const target = 'media-domains.ctxhub.net';
 const fields = 'slug status plan +mediaHostname +mediaDomain';
@@ -65,6 +66,8 @@ async function exclusive(fn) {
 }
 
 async function purge(id) {
+  // Markdown files contain media addresses, so they follow the hostname too.
+  contentMarkdown.relatedChanged(id);
   try { await purgeTenantCache(id); } catch { console.warn('[media domains] Tenant cache purge failed', String(id)); }
 }
 

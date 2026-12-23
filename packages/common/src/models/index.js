@@ -42,6 +42,8 @@ const CollectionEntry = require('./CollectionEntry');
 const Template = require('./Template');
 const Content = require('./Content');
 const ContentVersion = require('./ContentVersion');
+const ContentMarkdown = require('./ContentMarkdown');
+const ContentMarkdownWorker = require('./ContentMarkdownWorker');
 const CustomFieldDefinition = require('./CustomFieldDefinition');
 const ContentCustomFieldIndex = require('./ContentCustomFieldIndex');
 const TenantSettings = require('./TenantSettings');
@@ -100,6 +102,8 @@ module.exports = {
   Template,
   Content,
   ContentVersion,
+  ContentMarkdown,
+  ContentMarkdownWorker,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,

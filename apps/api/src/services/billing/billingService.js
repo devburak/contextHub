@@ -307,7 +307,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
     : false;
   const reviewCheckoutFallback = selectedProvider === 'iyzico'
     && isIyzicoReviewCheckoutFallbackEnabled({ tenantId: tenant._id, userEmail: actorEmail });
-  const [subscription, invoices, catalogPlans, catalogPrices, alerts, limits, userCount, ownerCount, storageRows, requestCount] = await Promise.all([
+  const [subscription, invoices, catalogPlans, catalogPrices, alerts, limits, userCount, ownerCount, storageRows, requestCount, markdownBytes] = await Promise.all([
     BillingSubscription.findOne({ tenantId: tenant._id }).populate('planId planPriceId').lean(),
     BillingInvoice.find({ tenantId: tenant._id }).sort({ billedAt: -1, createdAt: -1 }).limit(24).lean(),
     SubscriptionPlan.find({ isActive: true, slug: { $ne: 'free' } }).sort({ sortOrder: 1, price: 1 }).lean(),
@@ -325,6 +325,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
       { $group: { _id: null, total: { $sum: '$total' } } },
     ]),
     apiUsageService.getMonthlyUsage(tenant._id).catch(() => 0),
+    require('../contentMarkdown/queue').getStorageBytes(tenant._id),
   ]);
 
   const metric = (usage, limit) => ({
@@ -333,7 +334,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
     unlimited: limit === null || limit === -1,
     percentage: limit === null || limit === -1 || limit <= 0 ? 0 : Math.min(100, Math.round((usage / limit) * 100)),
   });
-  const storageBytes = storageRows[0]?.total || 0;
+  const storageBytes = (storageRows[0]?.total || 0) + markdownBytes;
   const monthlyRequests = requestCount || 0;
   const serializedInvoices = invoices.map(serializeInvoice);
   const usage = {

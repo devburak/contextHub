@@ -11,7 +11,7 @@ const CORE_PATHS = new Set([
   '/categories', '/contents', '/contents/:id', '/forms', '/forms/:id',
   '/forms/:id/responses', '/collections', '/collections/:key', '/placements',
   '/placements/:id', '/placements/:id/analytics', '/menus', '/menus/:id',
-  '/varliklar', '/varliklar/yeni', '/varliklar/ayarlar', '/varliklar/webhooks',
+  '/varliklar', '/varliklar/yeni', '/varliklar/ayarlar', '/varliklar/ai-erisimi', '/varliklar/webhooks',
   '/profile', '/belgeler', '/apidocs'
 ])
 

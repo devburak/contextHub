@@ -6,12 +6,14 @@ const Fastify = require('fastify')
 const auth = require('../middleware/auth')
 const common = require('@contexthub/common')
 const contentService = require('../services/contentService')
+const contentMarkdown = require('../services/contentMarkdown/queue')
 const tenantId = '64b000000000000000000001'
 const contentId = '64b000000000000000000002'
 const versionId = '64b000000000000000000003'
 let app
 
 beforeEach(async () => {
+  vi.spyOn(contentMarkdown, 'getUrls').mockResolvedValue(new Map())
   vi.spyOn(auth, 'tenantContext').mockImplementation(async (request) => { request.tenantId = tenantId })
   vi.spyOn(auth, 'authenticate').mockImplementation(async (request) => {
     request.authType = request.headers['x-test-auth-type'] || 'session'

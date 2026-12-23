@@ -5,6 +5,24 @@ const {
 } = require('../middleware/auth')
 const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
+const contentMarkdown = require('../services/contentMarkdown/queue')
+
+// Adds the address of the public Markdown file, so a front end can announce it.
+// Reading content must keep working even if this lookup fails.
+async function withMarkdownUrls(request, items) {
+  if (!items?.length) return items
+  try {
+    const urls = await contentMarkdown.getUrls(request.tenantId, items.map((item) => item._id))
+    return items.map((item) => (urls.has(String(item._id)) ? { ...item, markdownUrl: urls.get(String(item._id)) } : item))
+  } catch (error) {
+    request.log.warn({ err: error }, 'Markdown addresses could not be read')
+    return items
+  }
+}
+
+async function withMarkdownUrl(request, content) {
+  return content ? (await withMarkdownUrls(request, [content]))[0] : content
+}
 
 function parseCustomFieldFilters(query = {}) {
   const filters = {}
@@ -73,6 +91,7 @@ async function contentRoutes(fastify) {
         pagination: { page, limit },
         view,
       })
+      result.items = await withMarkdownUrls(request, result.items)
       if (request.authType === 'api_token') {
         const publicResult = await contentService.filterPublicCustomFieldsInList({
           tenantId: request.tenantId,
@@ -105,6 +124,7 @@ async function contentRoutes(fastify) {
           status: { type: 'string' },
           publishAt: { type: ['string', 'null'] },
           authorName: { type: 'string' },
+          markdownExcluded: { type: 'boolean', description: 'Keep this content out of the public Markdown files' },
         },
         required: ['title'],
       },
@@ -178,13 +198,13 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const content = await contentService.getContentBySlug({
+      const content = await withMarkdownUrl(request, await contentService.getContentBySlug({
         tenantId: request.tenantId,
         slug: request.params.slug,
         status: request.query?.status,
         publishedFrom: request.query?.publishedFrom,
         publishedTo: request.query?.publishedTo
-      })
+      }))
       if (request.authType === 'api_token') {
         const publicContent = await contentService.filterPublicCustomFields({
           tenantId: request.tenantId,
@@ -212,10 +232,10 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const content = await contentService.getContent({
+      const content = await withMarkdownUrl(request, await contentService.getContent({
         tenantId: request.tenantId,
         contentId: request.params.id,
-      })
+      }))
       if (request.authType === 'api_token') {
         const publicContent = await contentService.filterPublicCustomFields({
           tenantId: request.tenantId,
@@ -255,6 +275,7 @@ async function contentRoutes(fastify) {
           status: { type: 'string' },
           publishAt: { type: ['string', 'null'] },
           authorName: { type: 'string' },
+          markdownExcluded: { type: 'boolean', description: 'Keep this content out of the public Markdown files' },
         },
       },
     },

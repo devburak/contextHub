@@ -448,7 +448,8 @@ async function subscriptionPlanRoutes(fastify) {
         ] } } },
         { $group: { _id: null, totalSize: { $sum: '$totalSize' } } },
       ]);
-      const storageUsed = mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0;
+      const storageUsed = (mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0)
+        + await require('../services/contentMarkdown/queue').getStorageBytes(tenant._id);
 
       // Get monthly requests from MongoDB + pending 4-hour deltas
       let monthlyRequests = 0;

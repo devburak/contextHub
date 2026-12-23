@@ -333,6 +333,7 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/tags'), { prefix: '/api' });
   await app.register(require('./routes/customFieldDefinitions'), { prefix: '/api' });
   await app.register(require('./routes/contents'), { prefix: '/api' });
+  await app.register(require('./routes/contentMarkdown'), { prefix: '/api' });
   await app.register(require('./routes/forms'), { prefix: '/api' });
   await app.register(require('./routes/featureFlags'), { prefix: '/api' });
   await app.register(require('./routes/galleries'), { prefix: '/api' });
@@ -516,6 +517,9 @@ async function start() {
     webhookScheduler.start();
     app.addHook('onClose', async () => webhookScheduler.stop());
   }
+  const contentMarkdownQueue = require('./services/contentMarkdown/queue');
+  contentMarkdownQueue.start();
+  app.addHook('onClose', async () => contentMarkdownQueue.stop());
   const port = process.env.PORT || 3000;
   const host = process.env.HOST || '0.0.0.0';
   try {

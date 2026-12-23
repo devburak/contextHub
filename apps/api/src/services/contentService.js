@@ -11,6 +11,7 @@ const galleryService = require('./galleryService')
 const { emitDomainEvent } = require('../lib/domainEvents')
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger')
 const { sanitizeHtmlContent } = require('../utils/htmlSanitizer')
+const contentMarkdown = require('./contentMarkdown/queue')
 
 const ObjectId = mongoose.Types.ObjectId
 
@@ -357,6 +358,7 @@ async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
     authorName = '',
     path = null,
     locale = null,
+    markdownExcluded = false,
   } = payload
 
   if (!title) {
@@ -387,6 +389,7 @@ async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
     customFields: normalizedCustomFields,
     featuredMediaId: featuredMediaId && ObjectId.isValid(featuredMediaId) ? new ObjectId(featuredMediaId) : null,
     authorName,
+    ...(markdownExcluded === true ? { markdownExcluded: true } : {}),
     ...statusPayload,
     createdBy: userId ? new ObjectId(userId) : null,
     updatedBy: userId ? new ObjectId(userId) : null,
@@ -417,6 +420,7 @@ async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
   document.lastVersionId = version._id
   await document.save()
   await syncCustomFieldIndex({ tenantId, content: document })
+  if (document.status === 'published') contentMarkdown.contentChanged(tenantId, document._id)
 
   try {
     const eventPayload = {
@@ -497,11 +501,13 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
   if (payload.lexical !== undefined) {
     lexical = payload.lexical
     update.lexical = lexical
+    update.lexicalStale = false
   }
 
   if (payload.html !== undefined) {
     html = sanitizeHtmlContent(payload.html)
     update.html = html
+    if (payload.lexical === undefined && html !== existing.html) update.lexicalStale = true
   }
 
   if (payload.categories !== undefined) {
@@ -529,6 +535,10 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
   if (payload.authorName !== undefined) {
     authorName = payload.authorName || ''
     update.authorName = authorName
+  }
+
+  if (typeof payload.markdownExcluded === 'boolean') {
+    update.markdownExcluded = payload.markdownExcluded
   }
 
   const requestedStatus = payload.status !== undefined ? payload.status : existing.status
@@ -576,6 +586,7 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
     slug,
     summary,
     lexical,
+    lexicalStale: updated.lexicalStale || undefined,
     html,
     categories,
     tags,
@@ -592,6 +603,7 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
   updated.lastVersionId = version._id
   await updated.save()
   await syncCustomFieldIndex({ tenantId, content: updated })
+  if (existing.status === 'published' || updated.status === 'published') contentMarkdown.contentChanged(tenantId, updated._id)
 
   try {
     const eventPayload = {
@@ -650,6 +662,7 @@ async function deleteContent({ tenantId, contentId, userId }) {
   await ContentVersion.deleteMany({ tenantId, contentId })
   await ContentCustomFieldIndex.deleteMany({ tenantId, contentId })
   await galleryService.setGalleriesForContent({ tenantId, contentId, galleryIds: [] })
+  contentMarkdown.contentChanged(tenantId, existing._id)
 
   try {
     const payload = {
@@ -1313,6 +1326,7 @@ async function checkSlugAvailability({ tenantId, slug, excludeId }) {
 
 async function setContentGalleries({ tenantId, contentId, galleryIds }) {
   const galleries = await galleryService.setGalleriesForContent({ tenantId, contentId, galleryIds })
+  contentMarkdown.contentChanged(tenantId, contentId)
   return galleries
 }
 
@@ -1405,6 +1419,7 @@ async function publishDueScheduledContent(options = {}) {
       slug: updated.slug,
       summary: updated.summary,
       lexical: updated.lexical,
+      lexicalStale: updated.lexicalStale || undefined,
       html: updated.html,
       categories: updated.categories,
       tags: updated.tags,
@@ -1421,6 +1436,7 @@ async function publishDueScheduledContent(options = {}) {
     await updated.save()
 
     published += 1
+    contentMarkdown.contentChanged(updated.tenantId, updated._id)
     const tenantIdString = updated.tenantId?.toString()
     if (tenantIdString) {
       affectedTenants.add(tenantIdString)

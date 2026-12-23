@@ -9,6 +9,7 @@ import { adminPluginTenantTabs } from '../plugins/registry.jsx'
 const TABS = [
   { id: 'settings', labelKey: 'tenantTabs.settings', to: '/varliklar/ayarlar' },
   { id: 'media', labelKey: 'tenantTabs.media', to: '/varliklar/medya' },
+  { id: 'ai', labelKey: 'tenantTabs.ai', to: '/varliklar/ai-erisimi' },
   { id: 'webhooks', labelKey: 'tenantTabs.webhooks', to: '/varliklar/webhooks' }
 ]
 

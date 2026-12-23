@@ -41,6 +41,16 @@ const edgeGatewaySchema = new Schema({
   allowedOrigins: [{ type: String, trim: true }]
 }, { _id: false, minimize: false });
 
+const contentMarkdownSchema = new Schema({
+  enabled: { type: Boolean, default: false },
+  enabledAt: { type: Date },
+  disabledAt: { type: Date },
+  // Set while published contents are being added to the queue page by page.
+  scanRequestedAt: { type: Date },
+  scanCursor: { type: Schema.Types.ObjectId },
+  reconciledAt: { type: Date }
+}, { _id: false, minimize: false });
+
 const tenantSettingsSchema = new Schema({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, unique: true, index: true },
   smtp: { type: smtpSchema, default: () => ({}) },
@@ -48,6 +58,7 @@ const tenantSettingsSchema = new Schema({
   branding: { type: brandingSchema, default: () => ({}) },
   limits: { type: limitsSchema, default: () => ({}) },
   edgeGateway: { type: edgeGatewaySchema, default: () => ({}) },
+  contentMarkdown: { type: contentMarkdownSchema, default: () => ({}) },
   features: { type: Map, of: Boolean, default: () => ({}) },
   metadata: { type: Map, of: Schema.Types.Mixed, default: () => ({}) }
 }, {

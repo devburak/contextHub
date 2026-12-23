@@ -166,7 +166,8 @@ class LimitCheckerService {
           },
         ]);
         
-        currentUsage = mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0;
+        currentUsage = (mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0)
+          + await require('./contentMarkdown/queue').getStorageBytes(tenant._id);
         
         // Cache for 1 hour
         if (localRedisClient.isEnabled()) {

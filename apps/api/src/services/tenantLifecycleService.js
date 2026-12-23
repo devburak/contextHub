@@ -39,6 +39,7 @@ const {
   Template,
   Content,
   ContentVersion,
+  ContentMarkdown,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -369,6 +370,7 @@ const PURGE_MODELS = [
   Template,
   Content,
   ContentVersion,
+  ContentMarkdown,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -412,6 +414,7 @@ async function purgeTenant(tenantId, now = new Date()) {
 
   const mediaService = require('./mediaService');
   const media = await mediaService.purgeTenantMedia({ tenantId });
+  const markdown = await require('./contentMarkdown/queue').purgeTenantFiles(tenant);
   const deleted = {};
   const tenantIdString = tenant._id.toString();
   for (const model of PURGE_MODELS) {
@@ -434,9 +437,9 @@ async function purgeTenant(tenantId, now = new Date()) {
     tenant: tenant._id,
     action: 'tenant.purge',
     description: 'Tenant-scoped operational data physically purged',
-    metadata: { deleted, media },
+    metadata: { deleted, media, markdown },
   });
-  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media };
+  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown };
 }
 
 async function reconcileDeletedTenantControls() {

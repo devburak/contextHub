@@ -33,6 +33,8 @@ const activityDescriptionKeys = {
   'session.tenant.switched': 'activities.action_session_tenant_switched',
   'tenant.ownership.transfer': 'activities.action_tenant_ownership_transfer',
   'subscription.cancel': 'activities.action_subscription_cancel',
+  'content.markdown.enable': 'activities.action_content_markdown_enable',
+  'content.markdown.disable': 'activities.action_content_markdown_disable',
   'api_token.created': 'activities.action_api_token_created',
   'api_token.updated': 'activities.action_api_token_updated',
   'api_token.deleted': 'activities.action_api_token_deleted',
@@ -50,6 +52,8 @@ const activityIcons = {
   'user.delete': { icon: UserIcon, color: 'text-red-600', bg: 'bg-red-100' },
   'tenant.ownership.transfer': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
   'subscription.cancel': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'content.markdown.enable': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'content.markdown.disable': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
 }
 
 const formatRelativeTime = (date, t) => {

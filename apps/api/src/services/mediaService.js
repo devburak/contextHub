@@ -1,4 +1,4 @@
-const { Media, Tenant } = require('@contexthub/common')
+const { Media, Tenant, Gallery } = require('@contexthub/common')
 const { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3')
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 const sharp = require('sharp')
@@ -7,6 +7,20 @@ const path = require('path')
 const mongoose = require('mongoose')
 const limitCheckerService = require('./limitCheckerService')
 const quotaAlertService = require('./quotaAlertService')
+const contentMarkdown = require('./contentMarkdown/queue')
+
+// Markdown files show the alt text and address of featured and gallery images.
+async function mediaChanged(tenantId, mediaIds) {
+  const galleries = await Gallery.find({ tenantId, 'items.mediaId': { $in: mediaIds } }).select('linkedContentIds').lean()
+  await contentMarkdown.enqueueMatching({ tenantId, match: { $or: [
+    { featuredMediaId: { $in: mediaIds } },
+    { _id: { $in: galleries.flatMap((gallery) => gallery.linkedContentIds || []) } },
+  ] } })
+}
+
+function notifyMediaChanged(tenantId, mediaIds) {
+  mediaChanged(tenantId, mediaIds).catch((error) => console.error('[contentMarkdown] Could not queue a media change:', error.message))
+}
 
 const MAX_UPLOAD_BYTES = Number(process.env.R2_UPLOAD_MAX_MB || 100) * 1024 * 1024
 const PUBLIC_DOMAIN = (process.env.R2_PUBLIC_DOMAIN || '').replace(/\/$/, '')
@@ -1287,6 +1301,7 @@ async function updateMediaMetadata({ tenantId, mediaId, payload = {}, userId }) 
     throw new Error('Media not found')
   }
 
+  if (updateSet.altText !== undefined) notifyMediaChanged(tenantId, [updated._id])
   return updated.toObject()
 }
 
@@ -1303,6 +1318,7 @@ async function deleteMedia({ tenantId, mediaId }) {
   const keysToRemove = [media.key, ...(media.variants || []).map((variant) => variant.key)]
   await deleteObjectsFromStorage(keysToRemove)
   await Media.deleteOne({ _id: media._id, tenantId })
+  notifyMediaChanged(tenantId, [media._id])
   await limitCheckerService.clearStorageUsageCache(tenantId)
 
   return { deleted: 1 }
@@ -1322,6 +1338,7 @@ async function bulkDeleteMedia({ tenantId, mediaIds = [] }) {
   const keys = mediaList.flatMap((item) => [item.key, ...(item.variants || []).map((variant) => variant.key)])
   await deleteObjectsFromStorage(keys)
   const result = await Media.deleteMany({ tenantId, _id: { $in: objectIds } })
+  notifyMediaChanged(tenantId, objectIds)
   await limitCheckerService.clearStorageUsageCache(tenantId)
 
   return { deleted: result.deletedCount || mediaList.length }
@@ -1443,7 +1460,39 @@ async function deleteTenantRestoreFile({ tenantId, key }) {
   return Object.freeze({ key: normalizedKey, deleted: true })
 }
 
+// Small text files the API itself generates. They sit next to the tenant's media
+// but have no Media row, so callers keep their own record of the key.
+async function putTenantTextFile({ tenantSlug, key, body, contentType, cacheControl }) {
+  ensureKeyMatchesTenant(key, tenantSlug)
+  await s3Client.send(new PutObjectCommand({
+    Bucket: BUCKET, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl,
+  }))
+}
+
+async function deleteTenantFiles({ tenantSlug, keys }) {
+  keys.forEach((key) => ensureKeyMatchesTenant(key, tenantSlug))
+  await deleteObjectsFromStorage(keys)
+}
+
+async function* listTenantFiles({ tenantSlug, folder }) {
+  const prefix = `${tenantSlug}/${folder}/`
+  let ContinuationToken
+  do {
+    const page = await s3Client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, ContinuationToken }))
+    for (const item of page.Contents || []) yield { key: item.Key, lastModified: item.LastModified }
+    ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+  } while (ContinuationToken)
+}
+
+function getPublicFileUrl(key) {
+  return `${PUBLIC_DOMAIN}/${key}`
+}
+
 module.exports = {
+  putTenantTextFile,
+  deleteTenantFiles,
+  listTenantFiles,
+  getPublicFileUrl,
   generatePresignedUpload,
   completeUpload,
   registerExistingMedia,
