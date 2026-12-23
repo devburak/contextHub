@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import TenantTabs from '../../components/TenantTabs.jsx'
+import TextFilesCard from './TextFilesCard.jsx'
 import { formatBytes } from '../../lib/formatBytes.js'
 import { generateMissingMarkdown, getMarkdownOverview, setMarkdownEnabled } from '../../lib/api/contentMarkdown.js'
 
@@ -132,5 +133,6 @@ export default function TenantAiAccess() {
       <p className="mt-1 text-sm text-gray-600">{t('aiAccess.intro')}</p>
     </header>
     <MarkdownSettings key={String(activeTenantId)} tenantId={activeTenantId} />
+    <TextFilesCard key={`text-${activeTenantId}`} tenantId={activeTenantId} />
   </div>
 }

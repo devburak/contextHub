@@ -139,5 +139,8 @@
   "pay.payment_security": "Secure card payment",
   "pay.merchant": "ContextHub Cloud is operated by İKONX Bilişim ve Tarım Sanayi ve Ticaret Ltd. Şti.",
   "activities.action_content_markdown_enable": "Turned on public Markdown files",
-  "activities.action_content_markdown_disable": "Turned off public Markdown files"
+  "activities.action_content_markdown_disable": "Turned off public Markdown files",
+  "activities.action_text_file_update": "Edited a site text",
+  "activities.action_text_file_publish": "Published a site text",
+  "activities.action_text_file_unpublish": "Withdrew a site text"
 }

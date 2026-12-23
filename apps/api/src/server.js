@@ -334,6 +334,7 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/customFieldDefinitions'), { prefix: '/api' });
   await app.register(require('./routes/contents'), { prefix: '/api' });
   await app.register(require('./routes/contentMarkdown'), { prefix: '/api' });
+  await app.register(require('./routes/tenantTextFiles'), { prefix: '/api' });
   await app.register(require('./routes/forms'), { prefix: '/api' });
   await app.register(require('./routes/featureFlags'), { prefix: '/api' });
   await app.register(require('./routes/galleries'), { prefix: '/api' });

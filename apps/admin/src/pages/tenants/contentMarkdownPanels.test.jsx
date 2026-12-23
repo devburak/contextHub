@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../lib/api/contentMarkdown.js', () => api)
 vi.mock('../../contexts/AuthContext.jsx', () => ({ useAuth: () => ({ activeTenantId: 't1', hasPermission: () => true, hasFeature: () => true }) }))
+vi.mock('./TextFilesCard.jsx', () => ({ default: () => null }))
 vi.mock('../../components/TenantTabs.jsx', () => ({ default: () => null }))
 vi.mock('react-i18next', () => {
   const t = (key, values) => (values?.count !== undefined ? `${key}:${values.count}` : key)

@@ -28,6 +28,7 @@ See [Authentication and tenancy](./authentication.md) for the complete boundary.
 | Collections | `GET /api/public/collections/:key`, `POST /api/public/queries/run` | Typed repeatable business data and public queries |
 | Media | `POST /api/media/presign`, `POST /api/media`, `GET /api/media` | Upload registration, metadata, variants, and external media |
 | Menus | `GET /api/public/menus/slug/:slug` | Public navigation trees |
+| AI texts | `GET /api/contents/:id/markdown`, `GET /api/text-files/:name`, `PUT /api/text-files/:name` | Markdown version of a content; the site's `llms.txt` and `llms-full.txt` texts |
 | Forms | `GET /api/public/forms/:slug`, `POST /api/public/forms/:id/submit` | Form definitions and submissions |
 | Placements | `POST /api/public/placements/decide`, `POST /api/public/placements/events/batch` | Personalization, experiments, event collection, funnels, realtime reports, and journeys |
 | Galleries | `GET /api/galleries`, `PUT /api/contents/:id/galleries` | Ordered media sets linked to editorial content |
@@ -44,6 +45,8 @@ The interactive contract is the authority for the complete route and schema list
 Successful list and detail shapes vary by resource. Check the Swagger schema before depending on a field, then normalize the response at your application boundary.
 
 Content lists default to `view=full` for compatibility. Admin and card lists that do not need bodies explicitly use `view=summary`, excluding `html` and `lexical`. Version history is paginated metadata, with full snapshots available from the single-version endpoint. See [Content](./content.md) for the contract and deployment migration steps.
+
+`PUT /api/text-files/llms.txt` takes `content` and an optional `version`, and needs the editor role. It returns `409` when the text was edited by hand in the panel or your `version` is outdated; take the current `version` from the response and replace the text on purpose. ContextHub does not write these texts. Publishing at a public address is turned on by someone who manages tenant settings; your site has to serve the file at its own root.
 
 Treat status families deliberately:
 

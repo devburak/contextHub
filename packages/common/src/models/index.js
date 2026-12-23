@@ -44,6 +44,7 @@ const Content = require('./Content');
 const ContentVersion = require('./ContentVersion');
 const ContentMarkdown = require('./ContentMarkdown');
 const ContentMarkdownWorker = require('./ContentMarkdownWorker');
+const TenantTextFile = require('./TenantTextFile');
 const CustomFieldDefinition = require('./CustomFieldDefinition');
 const ContentCustomFieldIndex = require('./ContentCustomFieldIndex');
 const TenantSettings = require('./TenantSettings');
@@ -104,6 +105,7 @@ module.exports = {
   ContentVersion,
   ContentMarkdown,
   ContentMarkdownWorker,
+  TenantTextFile,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,

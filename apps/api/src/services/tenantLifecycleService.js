@@ -40,6 +40,7 @@ const {
   Content,
   ContentVersion,
   ContentMarkdown,
+  TenantTextFile,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -371,6 +372,7 @@ const PURGE_MODELS = [
   Content,
   ContentVersion,
   ContentMarkdown,
+  TenantTextFile,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -415,6 +417,7 @@ async function purgeTenant(tenantId, now = new Date()) {
   const mediaService = require('./mediaService');
   const media = await mediaService.purgeTenantMedia({ tenantId });
   const markdown = await require('./contentMarkdown/queue').purgeTenantFiles(tenant);
+  await require('./tenantTextFiles').purgeTenantFiles(tenant);
   const deleted = {};
   const tenantIdString = tenant._id.toString();
   for (const model of PURGE_MODELS) {

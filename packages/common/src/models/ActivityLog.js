@@ -60,6 +60,9 @@ const activityLogSchema = new Schema({
       'content.delete',
       'content.markdown.enable',
       'content.markdown.disable',
+      'text_file.update',
+      'text_file.publish',
+      'text_file.unpublish',
       'other'
     ],
     index: true

@@ -28,6 +28,7 @@ Tam sınır için [Kimlik doğrulama ve tenant yapısı](./authentication.md) sa
 | Collections | `GET /api/public/collections/:key`, `POST /api/public/queries/run` | Tipli tekrarlanabilir iş verisi ve public sorgular |
 | Media | `POST /api/media/presign`, `POST /api/media`, `GET /api/media` | Upload kaydı, metadata, variant ve harici medya |
 | Menus | `GET /api/public/menus/slug/:slug` | Public navigasyon ağaçları |
+| AI metinleri | `GET /api/contents/:id/markdown`, `GET /api/text-files/:name`, `PUT /api/text-files/:name` | Content'in Markdown hâli; sitenin `llms.txt` ve `llms-full.txt` metinleri |
 | Forms | `GET /api/public/forms/:slug`, `POST /api/public/forms/:id/submit` | Form tanımları ve gönderimler |
 | Placements | `POST /api/public/placements/decide`, `POST /api/public/placements/events/batch` | Kişiselleştirme, deney, event toplama, funnel, realtime rapor ve journey |
 | Galeriler | `GET /api/galleries`, `PUT /api/contents/:id/galleries` | Editoryal content'e bağlı sıralı media setleri |
@@ -44,6 +45,8 @@ Tam route ve şema listesinin otoritesi interaktif sözleşmedir. Bu rehberler, 
 Başarılı liste ve detay şekilleri kaynağa göre değişir. Bir alana bağımlı olmadan önce Swagger şemasını kontrol edin ve yanıtı uygulama sınırınızda normalize edin.
 
 Content listeleri uyumluluk için varsayılan `view=full` kullanır. Admin ve gövde gerektirmeyen kart listeleri açık `view=summary` ile `html` ve `lexical` alanlarını dışarıda bırakır. Sürüm geçmişi metadata olarak sayfalanır, tam snapshot tek sürüm endpoint'inden alınır. Sözleşme ve dağıtım geçişi için [Content](./content.md) rehberini okuyun.
+
+`PUT /api/text-files/llms.txt` gövdesi `content` ve isteğe bağlı `version` alır, editor yetkisi ister. Metin panelde elle düzenlenmişse veya gönderdiğiniz `version` eskiyse `409` döner; güncel `version` değerini yanıttan alıp metni bilerek değiştirin. ContextHub bu metinleri üretmez. Herkese açık adreste yayınlama yalnızca panelden, tenant ayarlarını yönetebilen kişi tarafından açılır; siteniz dosyayı kendi kök adresinde sunmalıdır.
 
 Status ailelerini ayrı yönetin:
 

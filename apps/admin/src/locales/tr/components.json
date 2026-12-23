@@ -139,5 +139,8 @@
   "pay.payment_security": "Güvenli kart ödemesi",
   "pay.merchant": "ContextHub Cloud, İKONX Bilişim ve Tarım Sanayi ve Ticaret Ltd. Şti. tarafından işletilir.",
   "activities.action_content_markdown_enable": "Markdown dosyalarını yayına açtı",
-  "activities.action_content_markdown_disable": "Markdown dosyalarını kapattı"
+  "activities.action_content_markdown_disable": "Markdown dosyalarını kapattı",
+  "activities.action_text_file_update": "Site metnini düzenledi",
+  "activities.action_text_file_publish": "Site metnini yayına açtı",
+  "activities.action_text_file_unpublish": "Site metnini yayından kaldırdı"
 }

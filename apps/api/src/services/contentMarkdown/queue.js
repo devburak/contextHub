@@ -8,6 +8,7 @@ const { mongoose, Content, ContentMarkdown, ContentMarkdownWorker, Tenant, Tenan
 const { mediaTenantFields } = require('../mediaPresentation')
 const edgeCachePurgeService = require('../edgeCachePurgeService')
 const limitCheckerService = require('../limitCheckerService')
+const tenantTextFiles = require('../tenantTextFiles')
 const { buildDocument } = require('./document')
 
 const FOLDER = 'md'
@@ -301,6 +302,7 @@ async function tick() {
     throw error
   }
   await processRemovals()
+  await tenantTextFiles.syncNext()
   await scanNext()
   if (await processNext()) return 'worked'
   return (await require('./reconcile').reconcileNext()) ? 'checked' : 'idle'
@@ -340,7 +342,7 @@ async function getStorageBytes(tenantId) {
     { $match: { tenantId: new mongoose.Types.ObjectId(String(tenantId)) } },
     { $group: { _id: null, total: { $sum: '$bytes' } } },
   ])
-  return row?.total || 0
+  return (row?.total || 0) + await tenantTextFiles.getStorageBytes(tenantId)
 }
 
 async function getOverview(tenantId) {
