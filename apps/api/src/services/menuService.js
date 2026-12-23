@@ -62,6 +62,24 @@ async function emitMenuEvent({ tenantId, type, menu, userId }) {
   }
 }
 
+const MENU_FIELDS = ['name', 'slug', 'description', 'location', 'status', 'items'];
+const MENU_ITEM_FIELDS = [
+  'title', 'type', 'url', 'reference', 'target', 'cssClasses', 'icon',
+  'description', 'parentId', 'order', 'isVisible'
+];
+
+// Request bodies also carry server-owned fields (the panel sends the whole menu
+// back). Writing them as they are would let a caller change e.g. `tenantId`.
+function pickFields(source, fields) {
+  const picked = {};
+  for (const field of fields) {
+    if (source && Object.hasOwn(source, field) && source[field] !== undefined) {
+      picked[field] = source[field];
+    }
+  }
+  return picked;
+}
+
 class MenuService {
   /**
    * Tüm menüleri listele
@@ -165,10 +183,10 @@ class MenuService {
     }
     
     const menu = new Menu({
-      ...menuData,
+      ...pickFields(menuData, MENU_FIELDS),
       tenantId,
       meta: {
-        ...menuData.meta,
+        ...pickFields(menuData.meta, ['maxDepth']),
         lastModifiedBy: userId
       }
     });
@@ -198,7 +216,8 @@ class MenuService {
     }
     
     // Update fields
-    Object.assign(menu, updates);
+    Object.assign(menu, pickFields(updates, MENU_FIELDS));
+    Object.assign(menu.meta, pickFields(updates.meta, ['maxDepth']));
     menu.meta.lastModifiedBy = userId;
     
     await menu.save();
@@ -265,7 +284,7 @@ class MenuService {
       }
     }
     
-    await menu.addItem(itemData);
+    await menu.addItem(pickFields(itemData, MENU_ITEM_FIELDS));
     await emitMenuEvent({ tenantId, type: 'menu.updated', menu, userId });
     return menu;
   }
@@ -275,7 +294,7 @@ class MenuService {
    */
   async updateMenuItem(tenantId, menuId, itemId, updates, userId) {
     const menu = await this.getMenu(tenantId, menuId);
-    await menu.updateItem(itemId, updates);
+    await menu.updateItem(itemId, pickFields(updates, MENU_ITEM_FIELDS));
     await emitMenuEvent({ tenantId, type: 'menu.updated', menu, userId });
     return menu;
   }
