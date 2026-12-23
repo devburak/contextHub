@@ -1,6 +1,6 @@
 {
   "name": "contexthub",
-  "version": "0.1.69",
+  "version": "0.1.70",
   "private": true,
   "packageManager": "pnpm@10.34.9",
   "description": "Multi‑tenant headless CMS and content services platform.",
