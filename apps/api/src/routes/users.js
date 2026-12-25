@@ -12,6 +12,7 @@ const {
   requirePermission
 } = require('../middleware/auth');
 const { rbac } = require('@contexthub/common');
+const { runUnscoped } = require('@contexthub/common/src/tenantContext');
 
 const { PERMISSIONS, ROLE_KEYS } = rbac;
 
@@ -806,11 +807,13 @@ async function userRoutes(fastify) {
       const membershipId = request.params.id;
       const { password } = request.body;
       
-      await userService.leaveMembership(
+      // The tenant list offers this for every membership of the user, not only the
+      // open tenant. The service checks that the membership belongs to the user.
+      await runUnscoped(() => userService.leaveMembership(
         request.user._id,
         membershipId,
         password
-      );
+      ));
 
       return reply.send({ 
         message: 'Successfully left the membership' 

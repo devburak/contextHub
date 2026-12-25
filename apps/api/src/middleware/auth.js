@@ -133,7 +133,7 @@ async function tenantContext(request, reply) {
   }
 
   request.tenantId = tenantId;
-  tenantContextStore.setContext({ tenantId });
+  tenantContextStore.setContext({ tenantId, tenantNamed: true });
 }
 
 // API Token Authentication - token'dan tenant ID'yi otomatik alır
