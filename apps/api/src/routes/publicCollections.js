@@ -1,7 +1,7 @@
 const {
   tenantContext
 } = require('../middleware/auth');
-const { checkRequestLimit } = require('../middleware/requestLimitGuard');
+const { requestLimitHook } = require('../middleware/requestLimitGuard');
 const {
   listEntries,
   findEntryBySlug,
@@ -222,7 +222,7 @@ async function publicCollectionRoutes(fastify) {
     'rate-limit:public-query:'
   );
   fastify.addHook('preHandler', tenantContext);
-  fastify.addHook('preHandler', checkRequestLimit);
+  fastify.addHook('preHandler', requestLimitHook);
 
   fastify.get('/public/collections/:key', {
     schema: {

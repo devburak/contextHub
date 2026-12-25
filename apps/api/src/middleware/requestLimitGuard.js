@@ -186,7 +186,13 @@ async function checkRequestLimit(request, reply) {
   return true;
 }
 
+// checkRequestLimit as a route hook: a rejected request must not reach the handler.
+async function requestLimitHook(request, reply) {
+  if (await module.exports.checkRequestLimit(request, reply)) return reply;
+}
+
 module.exports = {
+  requestLimitHook,
   buildQuotaSnapshot,
   checkRequestLimit,
   setQuotaHeaders,
