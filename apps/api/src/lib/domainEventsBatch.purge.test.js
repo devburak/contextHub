@@ -22,13 +22,16 @@ function createEvents(docs) {
   const rows = docs.map((doc) => ({ ...doc }))
   return {
     rows,
-    find: (filter) => ({
-      sort: () => ({
-        limit: (count) => ({
-          toArray: async () => rows.filter((row) => matches(row, filter)).slice(0, count).map((row) => ({ ...row })),
+    find: (filter) => {
+      const toArray = async (count) => rows.filter((row) => matches(row, filter))
+        .slice(0, count).map((row) => ({ ...row }))
+      return {
+        toArray,
+        sort: () => ({
+          limit: (count) => ({ toArray: () => toArray(count) }),
         }),
-      }),
-    }),
+      }
+    },
     updateOne: vi.fn(async (filter, change) => {
       await Promise.resolve()
       const row = rows.find((candidate) => matches(candidate, filter))
@@ -145,6 +148,40 @@ describe('edge cache purge of a domain event batch', () => {
 
     expect(purgedTenants()).toEqual([['tenant-1']])
     expect(events.rows[0].status).toBe('skipped')
+  })
+
+  it('leaves an event out of the purge when another worker reclaimed it during batch locking', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    useEvents([event('e1'), event('e2', { tenantId: 'tenant-2' })])
+
+    let notifyClaimPaused
+    let resumeClaim
+    const claimPaused = new Promise((resolve) => { notifyClaimPaused = resolve })
+    const claimResumed = new Promise((resolve) => { resumeClaim = resolve })
+    const update = events.updateOne.getMockImplementation()
+    events.updateOne.mockImplementationOnce(async (...args) => {
+      const result = await update(...args)
+      vi.setSystemTime(Date.now() + 5 * MINUTE)
+      notifyClaimPaused()
+      await claimResumed
+      return result
+    })
+
+    const firstBatch = processDomainEventsBatch()
+    await claimPaused
+
+    // Keep the reclaimed event in 'processing' under its new lock while
+    // the first worker prepares its purge.
+    globalThis.fetch.mockImplementationOnce(async () => {
+      resumeClaim()
+      await firstBatch
+      return { ok: true, status: 200 }
+    })
+    await processDomainEventsBatch({ tenantId: 'tenant-1' })
+
+    await expect(firstBatch).resolves.toMatchObject({ processed: 2, skipped: 2 })
+    expect(purgedTenants()).toEqual([['tenant-1'], ['tenant-2']])
+    expect(events.rows.map((row) => row.status)).toEqual(['skipped', 'skipped'])
   })
 
   it('leaves an event alone when its lock was lost during a slow batch', async () => {

@@ -1,6 +1,10 @@
 const { mongoose } = require('@contexthub/common');
 const { buildWebhookOutboxJobs } = require('./webhooks');
-const { purgeTenantCachesForDomainEvents } = require('../services/edgeCachePurgeService');
+const {
+  isEnabled: isEdgeCachePurgeEnabled,
+  purgeTenantCachesForDomainEvents,
+  shouldPurgeForEvent
+} = require('../services/edgeCachePurgeService');
 
 const DEFAULT_BATCH_LIMIT = 50;
 // Events locked to 'processing' for longer than this are considered orphaned
@@ -58,6 +62,26 @@ async function keepLock(events, event) {
   return Boolean(await lockEvent(events, event));
 }
 
+async function findOwnedPurgeEvents(events, locked) {
+  // Webhook retries have already had their chance to invalidate the cache.
+  const candidates = locked.filter((event) =>
+    !event.retryCount && event.tenantId && shouldPurgeForEvent(event.type)
+  );
+  if (!candidates.length) return [];
+
+  // Earlier locks can expire while the rest of the batch is being claimed.
+  // Match the timestamp as well as the status to detect a reclaimed event.
+  const currentLocks = await events.find({
+    status: 'processing',
+    $or: candidates.map(({ _id, updatedAt }) => ({ _id, updatedAt }))
+  }, { projection: { _id: 1 } }).toArray();
+  const ownedIds = new Set(currentLocks.map(({ _id }) => String(_id)));
+  const staleBefore = Date.now() - STALE_PROCESSING_MS;
+  return candidates.filter(({ _id, updatedAt }) =>
+    updatedAt.getTime() > staleBefore && ownedIds.has(String(_id))
+  );
+}
+
 /**
  * Move pending DomainEvents into the webhook outbox.
  *
@@ -100,9 +124,10 @@ async function processDomainEventsBatch(options = {}) {
   }
 
   try {
-    // Only events this worker holds, and only on their first attempt: purge calls
-    // are limited, and a webhook retry does not change the cached content again.
-    await purgeTenantCachesForDomainEvents(locked.filter((event) => !event.retryCount));
+    if (isEdgeCachePurgeEnabled()) {
+      const owned = await findOwnedPurgeEvents(events, locked);
+      await purgeTenantCachesForDomainEvents(owned);
+    }
   } catch (error) {
     // Cache entries also have a short TTL, so purge failures must not block
     // tenant webhooks or leave the domain events unprocessed.
