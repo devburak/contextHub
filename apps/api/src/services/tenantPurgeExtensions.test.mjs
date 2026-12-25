@@ -24,6 +24,27 @@ describe('tenant purge in plugins', () => {
     expect(createContext).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses to start purge with an older semantic-search plugin', () => {
+    const createContext = vi.fn();
+    expect(() => createExtensionTenantPurge([
+      { manifest: { name: 'semantic-search' }, api: {} },
+    ], { createContext })).toThrow(expect.objectContaining({ code: 'EXTENSION_PURGE_HOOK_REQUIRED' }));
+    expect(createContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses to start purge when a required semantic-search plugin is absent', () => {
+    expect(() => createExtensionTenantPurge([], { requiredPlugins: ['semantic-search'] }))
+      .toThrow(expect.objectContaining({ code: 'EXTENSION_PURGE_HOOK_REQUIRED' }));
+  });
+
+  it('runs the required semantic-search purge hook on a compatible deployment', async () => {
+    const purge = vi.fn().mockResolvedValue({ deleted: 3 });
+    const run = createExtensionTenantPurge([
+      { manifest: { name: 'semantic-search' }, api: { purgeTenant: purge } },
+    ], { createContext: () => ({}), requiredPlugins: ['semantic-search'] });
+    await expect(run('tenant-1')).resolves.toEqual({ 'semantic-search': { deleted: 3 } });
+  });
+
   it('keeps the tenant records when a plugin fails, so the next run can retry', async () => {
     const tenant = { _id: 'tenant-1', status: 'deleted', purgeAfter: new Date(now - 1), save: vi.fn() };
     vi.spyOn(Tenant, 'findById').mockResolvedValue(tenant);

@@ -161,6 +161,8 @@ API revision 8:
   tekrar calistirilabilir olmalidir: hata verirse o tenant'in hicbir kaydi silinmez,
   sonuc `extension_purge_failed` olur ve sonraki calisma yeniden dener. Cron process'i
   API ile ayni plugin manifest ve plugin ortam degiskenlerini almalidir.
+  Yuklu veya zorunlu tutulan `semantic-search` eklentisinde bu fonksiyon yoksa
+  cron, tenant kayitlarina dokunmadan durur.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel
