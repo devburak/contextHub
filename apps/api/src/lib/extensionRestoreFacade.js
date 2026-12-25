@@ -22,6 +22,7 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   'tags',
   'taxonomies',
   'templates',
+  'tenanttextfiles',
   'terms'
 ]);
 const USER_REFERENCE_FIELDS = new Set([
@@ -143,6 +144,7 @@ function createExtensionRestoreFacade(options = {}) {
         );
       }
       decoded.tenantId = targetTenantId;
+      if (name === 'tenanttextfiles') return upsertTextFile(database().collection(name), decoded, onlyMissing);
       if (onlyMissing) {
         const result = await database().collection(name).updateOne(
           { _id: documentId, tenantId: targetTenantId },
@@ -188,6 +190,31 @@ function createExtensionRestoreFacade(options = {}) {
       });
     }
   });
+}
+
+// A tenant has one row per text name, so the name decides which row is written,
+// not the id from the backup. The text worker then writes the public copy again.
+async function upsertTextFile(collection, decoded, onlyMissing) {
+  const { _id, ...document } = decoded;
+  const identity = { tenantId: decoded.tenantId, name: decoded.name };
+  const existing = await collection.findOne(identity, { projection: { version: 1, revision: 1, key: 1 } });
+  if (existing && onlyMissing) return Object.freeze({ upserted: 0, skipped: 1 });
+  const next = (field) => Math.max(Number(document[field]) || 0, existing ? (Number(existing[field]) || 0) + 1 : 0);
+  Object.assign(document, {
+    // Writers send the version back, so a text they have not seen must raise it.
+    version: next('version'),
+    revision: next('revision'),
+    key: existing?.key || '',
+    syncPending: true,
+    nextSyncAt: new Date(),
+    syncAttempts: 0
+  });
+  if (onlyMissing) {
+    const result = await collection.updateOne(identity, { $setOnInsert: { _id, ...document } }, { upsert: true });
+    return Object.freeze({ upserted: result.upsertedCount || 0, skipped: result.upsertedCount ? 0 : 1 });
+  }
+  await collection.replaceOne(identity, existing ? document : { _id, ...document }, { upsert: true });
+  return Object.freeze({ upserted: 1 });
 }
 
 function normalizeTenantId(value) {

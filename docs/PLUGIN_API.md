@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `5`
+- API revision: `8`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -145,6 +145,22 @@ Facade yalniz allowlist'teki tenant-owned CMS koleksiyonlarini kabul eder. Tenan
 User, Membership, Role, token, billing ve operasyonel kayitlar yazilamaz; user referansi
 iceren dokumanlar core tarafinda da fail-closed reddedilir. Media key'i hedef tenant
 slug prefix'i ile eslesmelidir. Mongo veya R2 credential'i plugin'e aciga cikmaz.
+
+API revision 7, `tenant.sources.index` capability'si ile `context.indexing` facade'ini
+ekler (`allocateSequence`, `scanSources`).
+
+API revision 8:
+
+- Backup export'una ve `context.restore` allowlist'ine `tenanttextfiles` (`llms.txt`,
+  `llms-full.txt`) eklenir. Bu kayitlar `_id` ile degil dosya adiyla eslesir; public
+  kopya restore'dan sonra core worker'i tarafindan yeniden yazilir.
+- Export, kayitlarin yalniz restore'da veya referans olarak kullanilan alanlarini tasir.
+- Plugin modulu istege bagli `purgeTenant(context, { tenantId })` export edebilir.
+  `pnpm cron:tenant-purge`, saklama suresi dolan tenant'in kayitlarini silmeden once bu
+  fonksiyonu cagirir. Plugin MongoDB disinda tuttugu veriyi burada siler. Fonksiyon
+  tekrar calistirilabilir olmalidir: hata verirse o tenant'in hicbir kaydi silinmez,
+  sonuc `extension_purge_failed` olur ve sonraki calisma yeniden dener. Cron process'i
+  API ile ayni plugin manifest ve plugin ortam degiskenlerini almalidir.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

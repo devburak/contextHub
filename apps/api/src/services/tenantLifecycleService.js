@@ -392,7 +392,7 @@ const PURGE_MODELS = [
   BillingCheckoutSession,
 ].filter(Boolean);
 
-async function purgeTenant(tenantId, now = new Date()) {
+async function purgeTenant(tenantId, now = new Date(), { purgeExtensions } = {}) {
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) return { status: 'not_found' };
   if (tenant.purgedAt) return { status: 'already_purged', purgedAt: tenant.purgedAt };
@@ -413,6 +413,16 @@ async function purgeTenant(tenantId, now = new Date()) {
     }
   }
   if (openInvoices > 0) return { status: 'open_invoices', count: openInvoices };
+
+  // First, because plugins read their own settings, which are deleted below.
+  let extensions = {};
+  try {
+    extensions = purgeExtensions ? await purgeExtensions(tenant._id) : {};
+  } catch (error) {
+    tenant.lifecycleError = `extension_purge: ${error.code || error.name}`;
+    await tenant.save();
+    return { status: 'extension_purge_failed', error: error.message };
+  }
 
   const mediaService = require('./mediaService');
   const media = await mediaService.purgeTenantMedia({ tenantId });
@@ -440,9 +450,9 @@ async function purgeTenant(tenantId, now = new Date()) {
     tenant: tenant._id,
     action: 'tenant.purge',
     description: 'Tenant-scoped operational data physically purged',
-    metadata: { deleted, media, markdown },
+    metadata: { deleted, media, markdown, extensions },
   });
-  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown };
+  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown, extensions };
 }
 
 async function reconcileDeletedTenantControls() {
@@ -487,7 +497,7 @@ async function reconcileDeletedTenantControls() {
   return results;
 }
 
-async function purgeDueTenants(now = new Date()) {
+async function purgeDueTenants(now = new Date(), options = {}) {
   const tenants = await Tenant.find({
     status: 'deleted',
     purgedAt: null,
@@ -496,7 +506,7 @@ async function purgeDueTenants(now = new Date()) {
   }).select('_id');
   const results = [];
   for (const tenant of tenants) {
-    results.push({ tenantId: tenant._id.toString(), ...(await purgeTenant(tenant._id, now)) });
+    results.push({ tenantId: tenant._id.toString(), ...(await purgeTenant(tenant._id, now, options)) });
   }
   return results;
 }
