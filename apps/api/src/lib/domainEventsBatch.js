@@ -1,6 +1,6 @@
 const { mongoose } = require('@contexthub/common');
 const { buildWebhookOutboxJobs } = require('./webhooks');
-const { purgeTenantCacheForDomainEvent } = require('../services/edgeCachePurgeService');
+const { purgeTenantCachesForDomainEvents } = require('../services/edgeCachePurgeService');
 
 const DEFAULT_BATCH_LIMIT = 50;
 // Events locked to 'processing' for longer than this are considered orphaned
@@ -75,6 +75,18 @@ async function processDomainEventsBatch(options = {}) {
     return { processed: 0, queued: 0, skipped: 0, failed: 0 };
   }
 
+  try {
+    await purgeTenantCachesForDomainEvents(docs);
+  } catch (error) {
+    // Cache entries also have a short TTL, so purge failures must not block
+    // tenant webhooks or leave the domain events unprocessed.
+    console.error('[domainEventsBatch] Edge cache purge failed', {
+      eventCount: docs.length,
+      errorName: error?.name || 'Error',
+      errorMessage: error?.message
+    });
+  }
+
   let queued = 0;
   let skipped = 0;
   let failed = 0;
@@ -97,19 +109,6 @@ async function processDomainEventsBatch(options = {}) {
     }
 
     try {
-      try {
-        await purgeTenantCacheForDomainEvent(event);
-      } catch (error) {
-        // Cache entries also have a short TTL, so purge failures must not block
-        // tenant webhooks or leave the domain event stuck in processing.
-        console.error('[domainEventsBatch] Edge cache purge failed', {
-          tenantId: event.tenantId,
-          eventId: event.id,
-          eventType: event.type,
-          errorName: error?.name || 'Error'
-        });
-      }
-
       const tenantMatchValues = await buildTenantMatchValues(event.tenantId);
       const hookQuery = {
         tenantId: { $in: tenantMatchValues },
