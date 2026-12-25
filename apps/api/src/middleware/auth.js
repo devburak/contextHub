@@ -462,6 +462,15 @@ async function authenticate(request, reply) {
 
 // JWT Authentication without tenant check - for listing all user's tenants
 async function authenticateWithoutTenant(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: true });
+}
+
+// A valid session can sign out even when the account cannot use other routes.
+async function authenticateSessionOnly(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: false });
+}
+
+async function authenticateUserSession(request, reply, { requireActiveUser }) {
   try {
     const decoded = await verifyJwtSession(request, reply);
     if (!decoded) return reply;
@@ -478,7 +487,7 @@ async function authenticateWithoutTenant(request, reply) {
     if (!user) {
       return reply.code(401).send({ error: 'User not found', message: 'User does not exist' });
     }
-    if (!ensureActiveUser(user, reply)) return reply;
+    if (requireActiveUser && !ensureActiveUser(user, reply)) return reply;
 
     const payloadTokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = user.tokenVersion ?? 0;
@@ -494,14 +503,6 @@ async function authenticateWithoutTenant(request, reply) {
   } catch (err) {
     return reply.code(401).send({ error: 'Authentication failed', message: err.message });
   }
-}
-
-// Signing out must work for any valid session, including one whose account is
-// disabled or awaiting email verification, so only the session itself is checked.
-async function authenticateSessionOnly(request, reply) {
-  const decoded = await verifyJwtSession(request, reply);
-  if (!decoded) return reply;
-  request.user = { _id: decoded.sub };
 }
 
 // Role-based authorization middleware

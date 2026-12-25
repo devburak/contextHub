@@ -92,7 +92,7 @@ async function send({ method, url }, headers = {}, payload = {}) {
   });
   // Leave room for anything that would still run after the response.
   await new Promise((resolve) => setImmediate(resolve));
-  const result = { ...trace, status: response.statusCode, body: response.body };
+  const result = { ...trace, status: response.statusCode, body: response.body, setCookie: response.headers['set-cookie'] };
   trace = null;
   return result;
 }
@@ -228,6 +228,20 @@ describe('handlers that authenticate on their own', () => {
     const result = await send({ method: 'POST', url: '/api/auth/logout' }, session());
     expect(result.status).toBe(200);
     expect(revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects sign-out with an older token version without changing session state', async () => {
+    state.user.tokenVersion = 1;
+    const revoke = vi.spyOn(AuthService.prototype, 'revokeToken').mockResolvedValue({ success: true });
+    const logActivity = vi.spyOn(AuthService.prototype, 'logActivity').mockResolvedValue();
+
+    const result = await send({ method: 'POST', url: '/api/auth/logout' }, session());
+
+    expect(result.status).toBe(401);
+    expect(JSON.parse(result.body).error).toBe('Session expired');
+    expect(revoke).not.toHaveBeenCalled();
+    expect(logActivity).not.toHaveBeenCalled();
+    expect(result.setCookie).toBeUndefined();
   });
 
   it('does not revoke a session when the sign-out request is rejected', async () => {
