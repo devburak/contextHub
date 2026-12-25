@@ -184,6 +184,37 @@ describe('edge cache purge of a domain event batch', () => {
     expect(events.rows.map((row) => row.status)).toEqual(['skipped', 'skipped'])
   })
 
+  it('rechecks each purge request after an earlier request lets another worker reclaim a lock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const docs = Array.from({ length: 102 }, (_, index) => event(`e${index + 1}`, {
+      tenantId: `tenant-${index + 1}`,
+    }))
+    useEvents(docs)
+
+    const update = events.updateOne.getMockImplementation()
+    events.updateOne.mockImplementation(async (filter, change) => {
+      const result = await update(filter, change)
+      if (filter._id === 'e101' && filter.status === 'pending') {
+        vi.setSystemTime(Date.now() + MINUTE)
+      }
+      return result
+    })
+
+    globalThis.fetch.mockImplementationOnce(async () => {
+      vi.setSystemTime(Date.now() + 1.5 * MINUTE)
+      await processDomainEventsBatch({ tenantId: 'tenant-101' })
+      return { ok: true, status: 200 }
+    })
+
+    await processDomainEventsBatch({ limit: docs.length })
+
+    expect(purgedTenants()).toEqual([
+      docs.slice(0, 100).map(({ tenantId }) => tenantId),
+      ['tenant-101'],
+      ['tenant-102'],
+    ])
+  })
+
   it('leaves an event alone when its lock was lost during a slow batch', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     useEvents([event('e1')])

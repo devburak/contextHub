@@ -98,24 +98,35 @@ async function purgeTenantCache(tenantId) {
 
 // Cloudflare limits how many purge calls an account can make, so a batch of
 // events purges each affected tenant once.
-async function purgeTenantCachesForDomainEvents(events) {
+async function purgeTenantCachesForDomainEvents(events, findOwnedEvents) {
   if (!isEnabled()) {
     return { skipped: true, reason: 'edge_cache_purge_disabled' };
   }
 
-  const tenantIds = Array.from(new Set(
-    events
-      .filter((event) => event?.tenantId && shouldPurgeForEvent(event.type))
-      .map((event) => String(event.tenantId))
-  ));
-  if (!tenantIds.length) {
+  const eventsByTenant = new Map();
+  for (const event of events) {
+    if (!event?.tenantId || !shouldPurgeForEvent(event.type)) continue;
+    const tenantId = String(event.tenantId);
+    const tenantEvents = eventsByTenant.get(tenantId) || [];
+    tenantEvents.push(event);
+    eventsByTenant.set(tenantId, tenantEvents);
+  }
+  if (!eventsByTenant.size) {
     return { skipped: true, reason: 'events_do_not_invalidate_cache' };
   }
 
-  for (let start = 0; start < tenantIds.length; start += MAX_TENANTS_PER_PURGE) {
-    await sendPurge(tenantIds.slice(start, start + MAX_TENANTS_PER_PURGE));
+  const groups = [...eventsByTenant.values()];
+  const tenantIds = [];
+  for (let start = 0; start < groups.length; start += MAX_TENANTS_PER_PURGE) {
+    const candidates = groups.slice(start, start + MAX_TENANTS_PER_PURGE).flat();
+    const owned = findOwnedEvents ? await findOwnedEvents(candidates) : candidates;
+    const chunk = [...new Set(owned.map((event) => String(event.tenantId)))];
+    if (!chunk.length) continue;
+    await sendPurge(chunk);
+    tenantIds.push(...chunk);
   }
 
+  if (!tenantIds.length) return { skipped: true, reason: 'no_owned_events' };
   return { skipped: false, tenantIds };
 }
 

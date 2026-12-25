@@ -2,8 +2,7 @@ const { mongoose } = require('@contexthub/common');
 const { buildWebhookOutboxJobs } = require('./webhooks');
 const {
   isEnabled: isEdgeCachePurgeEnabled,
-  purgeTenantCachesForDomainEvents,
-  shouldPurgeForEvent
+  purgeTenantCachesForDomainEvents
 } = require('../services/edgeCachePurgeService');
 
 const DEFAULT_BATCH_LIMIT = 50;
@@ -62,19 +61,13 @@ async function keepLock(events, event) {
   return Boolean(await lockEvent(events, event));
 }
 
-async function findOwnedPurgeEvents(events, locked) {
-  // Webhook retries have already had their chance to invalidate the cache.
-  const candidates = locked.filter((event) =>
-    !event.retryCount && event.tenantId && shouldPurgeForEvent(event.type)
-  );
-  if (!candidates.length) return [];
-
-  // Earlier locks can expire while the rest of the batch is being claimed.
-  // Match the timestamp as well as the status to detect a reclaimed event.
+async function findOwnedPurgeEvents(events, candidates) {
+  // Locks can expire while claiming the batch or when an earlier purge is slow.
+  // Read from the primary so the ownership check sees any intervening claim.
   const currentLocks = await events.find({
     status: 'processing',
     $or: candidates.map(({ _id, updatedAt }) => ({ _id, updatedAt }))
-  }, { projection: { _id: 1 } }).toArray();
+  }, { projection: { _id: 1 }, readPreference: 'primary' }).toArray();
   const ownedIds = new Set(currentLocks.map(({ _id }) => String(_id)));
   const staleBefore = Date.now() - STALE_PROCESSING_MS;
   return candidates.filter(({ _id, updatedAt }) =>
@@ -125,8 +118,9 @@ async function processDomainEventsBatch(options = {}) {
 
   try {
     if (isEdgeCachePurgeEnabled()) {
-      const owned = await findOwnedPurgeEvents(events, locked);
-      await purgeTenantCachesForDomainEvents(owned);
+      // Webhook retries have already had their chance to invalidate the cache.
+      const candidates = locked.filter((event) => !event.retryCount);
+      await purgeTenantCachesForDomainEvents(candidates, (chunk) => findOwnedPurgeEvents(events, chunk));
     }
   } catch (error) {
     // Cache entries also have a short TTL, so purge failures must not block
