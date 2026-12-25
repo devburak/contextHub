@@ -42,7 +42,7 @@ Choose **S3-compatible storage** and enter the endpoint, bucket, region, prefix,
 
 ## What is included in a backup?
 
-- **Database:** the tenant's records, written as gzip-compressed NDJSON parts.
+- **Database:** the tenant's records, written as gzip-compressed NDJSON parts. The `llms.txt` and `llms-full.txt` texts are included. User records carry only descriptive fields such as name, email, and status.
 - **Files:** the tenant's uploaded media objects, including variants.
 - **Manifest and inventory:** every run writes a manifest with SHA-256 checksums so a backup can be verified before it is restored.
 
@@ -72,7 +72,7 @@ Restore rules:
 - **Complete missing records** is the default: existing records and files are preserved, and only missing ones are added from the final state of the selected checkpoint. It does not apply backup deletions. You do not need to delete a whole collection to recover individual records.
 - **Restore to empty collections** requires the selected collections to be empty. Neither method overwrites existing records.
 - Scope selection warns about related data groups. Verification checks that referenced records exist in the target or will arrive in the selected scope. Missing references block approval and show the affected collection, field, and identifier. For media, include files if they are missing from storage. Arbitrary links embedded in HTML or external URLs are not validated as database relations.
-- Restorable data is CMS data: content and versions, content types, custom field definitions, collections and entries, media and galleries, categories, tags and taxonomies, menus, form definitions, and placement definitions. Form responses are optional and are not selected by default.
+- Restorable data is CMS data: content and versions, content types, custom field definitions, collections and entries, media and galleries, categories, tags and taxonomies, menus, form definitions, placement definitions, and `llms.txt` texts. Form responses are optional and are not selected by default.
 - If you select form responses, their answers and saved statuses are restored together. Restore does not resubmit forms or send submission notifications and webhooks.
 - The confirmation applies to the verified scope. Changing the selected collections or media files requires a new dry run.
 - Drive restore reads the original backups from the connected account; it does not import a ZIP downloaded from Drive.
