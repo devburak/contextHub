@@ -1,5 +1,5 @@
 const AuthService = require('../services/authService');
-const { authenticateWithoutTenant } = require('../middleware/auth');
+const { authenticateWithoutTenant, authenticateSessionOnly } = require('../middleware/auth');
 const {
   getSessionToken,
   setSessionCookie,
@@ -52,7 +52,7 @@ async function authRoutes(fastify) {
     try {
       const preview = await authService.getInvitationPreview(request.body?.token);
       if (!preview.requiresAuthentication) return;
-      await authenticateWithoutTenant(request, reply);
+      return await authenticateWithoutTenant(request, reply);
     } catch (error) {
       const status = error.statusCode || (/expired/i.test(error.message) ? 410 : 400);
       return reply.code(status).send({ error: error.code || 'InvitationAcceptFailed', message: error.message });
@@ -568,7 +568,7 @@ async function authRoutes(fastify) {
 
   // POST /auth/logout - Çıkış yap (token jti blacklist'e alınır)
   fastify.post('/auth/logout', {
-    preHandler: [authenticateWithoutTenant],
+    preHandler: [authenticateSessionOnly],
     schema: {
       description: 'Logout user and revoke the current token',
       summary: 'User logout',

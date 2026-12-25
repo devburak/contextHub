@@ -38,7 +38,7 @@ module.exports = async function googleAuth(app) {
   app.get('/auth/google/start', { config:{rateLimit:{max:10,timeWindow:60000}} }, async (request,reply) => {
     try {
       const mode=request.query.mode==='link'?'link':'signin';
-      if(mode==='link') { await authenticateWithoutTenant(request,reply); if(reply.sent)return; }
+      if(mode==='link') { await authenticateWithoutTenant(request,reply); if(reply.sent)return reply; }
       const url=await google.begin({request,reply,prefix:PREFIX,scope:'openid email profile',
         data:{mode,userId:mode==='link'?String(request.user._id):null,tokenVersion:request.user?.tokenVersion,
           googleLinkVersion:request.user?.googleLinkVersion ?? 0,jti:request.authPayload?.jti}});

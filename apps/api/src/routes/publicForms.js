@@ -4,6 +4,7 @@ const formService = require('../services/formService');
 const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
 const { extractTrustedClientIp } = require('../services/clientIp');
+const { requestLimitHook } = require('../middleware/requestLimitGuard');
 
 /**
  * Rate limiting configuration for form submissions
@@ -388,7 +389,7 @@ async function validateApiKey(request, reply) {
   request.apiToken = apiToken;
 
   if (await checkRequestLimit(request, reply)) {
-    return;
+    return reply;
   }
   request.apiTokenUsageAuthorized = true;
 }
@@ -399,7 +400,7 @@ async function validateApiKey(request, reply) {
 async function publicFormRoutes(fastify) {
   // Apply tenant context to all routes (will be skipped if API key is used)
   fastify.addHook('preHandler', tenantContext);
-  fastify.addHook('preHandler', checkRequestLimit);
+  fastify.addHook('preHandler', requestLimitHook);
 
   /**
    * GET /api/public/forms/:slug
@@ -500,7 +501,7 @@ async function publicFormRoutes(fastify) {
         await validateApiKey(request, reply);
 
         // If validation failed, reply was already sent
-        if (reply.sent) return;
+        if (reply.sent) return reply;
       }
 
       // At this point, tenantId should be set either by API key or by tenantContext middleware
@@ -655,7 +656,7 @@ async function publicFormRoutes(fastify) {
       await validateApiKey(request, reply);
 
       // If validation failed, reply was already sent
-      if (reply.sent) return;
+      if (reply.sent) return reply;
 
       // Extract client identification signals
       const ip = extractTrustedClientIp(request);

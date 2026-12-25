@@ -31,6 +31,10 @@ const API_TOKEN_AUTH_PREFIX = 'Bearer ctx_';
 const isApiTokenHeader = (authHeader) =>
   typeof authHeader === 'string' && authHeader.startsWith(API_TOKEN_AUTH_PREFIX);
 
+// A guard that has answered the request must return `reply`. Fastify then waits for
+// the response to finish and skips the remaining guards and the route handler.
+// Returning nothing lets them continue, because sending is asynchronous.
+
 const DELETED_TENANT_STATUSES = new Set(['deletion_pending', 'deleted']);
 
 async function ensureTenantAvailable(tenantId, request, reply, { apiToken = false } = {}) {
@@ -193,10 +197,10 @@ async function authenticateApiToken(request, reply) {
     const effectiveScopes = resolveTokenScopes(apiToken.scopes || []);
     request.tokenScopes = effectiveScopes;
 
-    if (!await ensureTenantAvailable(request.tenantId, request, reply, { apiToken: true })) return;
+    if (!await ensureTenantAvailable(request.tenantId, request, reply, { apiToken: true })) return reply;
 
     if (await checkRequestLimit(request, reply)) {
-      return;
+      return reply;
     }
 
     // API token'ın role'ünü ve level'ını set et
@@ -229,7 +233,7 @@ async function authenticateApiToken(request, reply) {
     if (apiToken.createdBy) {
       const user = await User.findById(apiToken.createdBy).select('-password');
       if (user) {
-        if (!ensureActiveUser(user, reply)) return;
+        if (!ensureActiveUser(user, reply)) return reply;
         request.user = user;
       }
     }
@@ -249,7 +253,7 @@ async function authenticateApiToken(request, reply) {
       userId: request.user?._id?.toString?.()
     });
 
-    if (!await enforceBillingWriteAccess(request, reply)) return;
+    if (!await enforceBillingWriteAccess(request, reply)) return reply;
 
     request.apiTokenUsageAuthorized = true;
     if (shouldAuditUsage) {
@@ -366,7 +370,7 @@ async function authenticate(request, reply) {
 
   try {
     const decoded = await verifyJwtSession(request, reply);
-    if (!decoded) return;
+    if (!decoded) return reply;
     // Set before the checks below so rejected panel requests stay unmetered too.
     request.authType = 'jwt';
 
@@ -401,7 +405,7 @@ async function authenticate(request, reply) {
     if (!user) {
       return reply.code(401).send({ error: 'User not found', message: 'User does not exist' });
     }
-    if (!ensureActiveUser(user, reply)) return;
+    if (!ensureActiveUser(user, reply)) return reply;
 
     const payloadTokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = user.tokenVersion ?? 0;
@@ -412,7 +416,7 @@ async function authenticate(request, reply) {
 
     const tenantId = request.tenantId;
 
-    if (!await ensureTenantAvailable(tenantId, request, reply)) return;
+    if (!await ensureTenantAvailable(tenantId, request, reply)) return reply;
 
     // User'ın bu tenant'taki membership'ini kontrol et
     const membership = await Membership.findOne({
@@ -428,7 +432,7 @@ async function authenticate(request, reply) {
       });
     }
 
-    if (!await enforceBillingWriteAccess(request, reply)) return;
+    if (!await enforceBillingWriteAccess(request, reply)) return reply;
 
     // Panel sessions are exempt from the monthly request quota (see apiLogger),
     // so an exhausted tenant can still manage content and upgrade its plan.
@@ -458,9 +462,18 @@ async function authenticate(request, reply) {
 
 // JWT Authentication without tenant check - for listing all user's tenants
 async function authenticateWithoutTenant(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: true });
+}
+
+// A valid session can sign out even when the account cannot use other routes.
+async function authenticateSessionOnly(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: false });
+}
+
+async function authenticateUserSession(request, reply, { requireActiveUser }) {
   try {
     const decoded = await verifyJwtSession(request, reply);
-    if (!decoded) return;
+    if (!decoded) return reply;
 
     // Token'dan user bilgisini al
     const userId = decoded.sub;
@@ -474,7 +487,7 @@ async function authenticateWithoutTenant(request, reply) {
     if (!user) {
       return reply.code(401).send({ error: 'User not found', message: 'User does not exist' });
     }
-    if (!ensureActiveUser(user, reply)) return;
+    if (requireActiveUser && !ensureActiveUser(user, reply)) return reply;
 
     const payloadTokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = user.tokenVersion ?? 0;
@@ -587,6 +600,7 @@ module.exports = {
   tenantContext,
   authenticate,
   authenticateWithoutTenant,
+  authenticateSessionOnly,
   requireRole,
   requireOwner,
   requireAdmin,
