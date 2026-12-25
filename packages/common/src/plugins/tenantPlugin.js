@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { getStore, getTenantId } = require('../tenantContext');
+const { getTenantId } = require('../tenantContext');
 const { TenantScopeError, classifyFilter, isEnforced, normalizeId, report } = require('../tenantScope');
 
 const RESULT_METHODS = [
@@ -23,7 +23,7 @@ const QUERY_METHODS = [
   'deleteMany'
 ];
 
-// Observing still limits these, in requests that name their tenant.
+// Observe mode preserves the scoping applied to these queries before enforcement.
 const BASELINE_METHODS = new Set([
   'find',
   'findOne',
@@ -104,8 +104,7 @@ function tenantPlugin(schema) {
       }
 
       if (state === 'conflict') report('conflict', details);
-      const baseline = this.getOptions().tenantId || getStore()?.tenantNamed;
-      if (baseline && BASELINE_METHODS.has(method)) {
+      if (BASELINE_METHODS.has(method)) {
         this.where({ tenantId: castTenantId(tenantId) });
       } else if (state === 'missing') {
         if (RESULT_METHODS.includes(method)) this[UNCHECKED_RESULT] = details;

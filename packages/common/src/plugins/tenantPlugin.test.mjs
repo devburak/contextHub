@@ -141,26 +141,37 @@ describe('tenant plugin when observing', () => {
     await inTenant(async () => {
       expect(await filterOf(Content.deleteMany({ status: 'draft' }))).toEqual({ status: 'draft' })
       expect(await filterOf(Content.deleteMany({ status: 'draft' }))).toEqual({ status: 'draft' })
-      expect(await filterOf(Content.find({ tenantId: B }))).toEqual({ tenantId: B })
+      expect(await filterOf(Content.findOneAndDelete({ tenantId: B }))).toEqual({ tenantId: B })
       expect(await pipelineOf(Media.aggregate([]))).toEqual([])
     })
     expect(findings()).toEqual(['missing', 'conflict', 'missing'])
   })
 
-  it('keeps limiting requests that name their tenant', async () => {
-    expect((await inTenant(() => filterOf(Content.find({})), { tenantNamed: true })).tenantId).toEqual(oid(A))
+  it.each(['find', 'findOne', 'findById', 'findOneAndUpdate', 'count', 'countDocuments', 'updateOne', 'updateMany'])(
+    'keeps the existing %s filter when the tenant is resolved from request context', async (method) => {
+      const filter = await inTenant(() => filterOf(operations[method]()))
+      expect(filter.tenantId).toEqual(oid(A))
+    }
+  )
+
+  it('keeps limiting requests with an explicit tenant option', async () => {
     expect((await filterOf(Content.find({}).setOptions({ tenantId: A }))).tenantId).toEqual(oid(A))
   })
 
-  it('reports a read only when it returned data of another tenant', async () => {
-    const read = (rows) => inTenant(async () => {
-      const query = Content.find({ status: 'draft' })
+  it('keeps the existing filter when it reports a conflicting tenant', async () => {
+    expect(await inTenant(() => filterOf(Content.find({ tenantId: B })))).toEqual({ tenantId: oid(A) })
+    expect(findings()).toEqual(['conflict'])
+  })
+
+  it('reports a newly covered operation when it returned data of another tenant', async () => {
+    const read = (row) => inTenant(async () => {
+      const query = Content.findOneAndDelete({ status: 'draft' })
       await filterOf(query)
-      await new Promise((resolve, reject) => Content.hooks.execPost('find', query, [rows], (error) => (error ? reject(error) : resolve())))
+      await new Promise((resolve, reject) => Content.hooks.execPost(query.op, query, [row], (error) => (error ? reject(error) : resolve())))
     })
-    await read([{ tenantId: oid(A) }])
+    await read({ tenantId: oid(A) })
     expect(findings()).toEqual([])
-    await read([{ tenantId: oid(A) }, { tenantId: oid(B) }])
+    await read({ tenantId: oid(B) })
     expect(findings()).toEqual(['foreign_result'])
   })
 })

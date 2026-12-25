@@ -182,6 +182,14 @@ describe.skipIf(!uri)('tenant scope across the API with isolated real MongoDB', 
     expect(enforced.untouched).toBe(1);
   }, 120_000);
 
+  it.each(['token', 'session', 'panel'])('retains the existing read scope for %s requests in observe mode', async (kind) => {
+    process.env.TENANT_SCOPE_MODE = 'observe';
+    const seeded = await seed();
+    const call = clientFor(kind, seeded);
+
+    expect(await call('GET', '/careless/find')).toEqual({ status: 200, data: [seeded.tenants[0].id] });
+  });
+
   it.each(['token', 'session', 'panel'])('keeps careless handlers of %s requests inside the tenant', async (kind) => {
     process.env.TENANT_SCOPE_MODE = 'enforce';
     vi.spyOn(console, 'warn').mockImplementation(() => {});
