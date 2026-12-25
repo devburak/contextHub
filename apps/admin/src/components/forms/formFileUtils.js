@@ -6,7 +6,8 @@ export function formatBytes(bytes) {
   if (!Number.isFinite(value) || value < 0) return '';
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  if (value < 1024 ** 3) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / 1024 ** 3).toFixed(2)} GB`;
 }
 
 export function isFileRecord(item) {
@@ -171,3 +172,50 @@ export function describeMissingUploadSetup(status) {
   }
   return missing;
 }
+
+/**
+ * Turn the response filters' calendar days (YYYY-MM-DD, the admin's own time
+ * zone) into an inclusive range: the end day counts until its last moment.
+ */
+export function toRangeStart(day) {
+  if (!day) return undefined;
+  const date = new Date(`${day}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+export function toRangeEnd(day) {
+  if (!day) return undefined;
+  const date = new Date(`${day}T23:59:59.999`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** Error responses of blob requests arrive as a Blob; read their JSON body. */
+export async function readBlobError(error) {
+  const data = error?.response?.data;
+  if (data && typeof data.text === 'function') {
+    try {
+      return JSON.parse(await data.text());
+    } catch {
+      return null;
+    }
+  }
+  return data || null;
+}
+
+export function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const FILE_CATEGORY_LABELS = {
+  image: 'Görsel',
+  document: 'Belge',
+  video: 'Video',
+  audio: 'Ses',
+};

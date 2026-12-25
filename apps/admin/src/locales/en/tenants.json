@@ -322,5 +322,6 @@
   "tenantSettings.turnstile_secret_empty": "No secret key set; forms cannot accept files.",
   "tenantSettings.turnstile_secret_kept": "The current secret key is kept until you save a new one.",
   "tenantSettings.turnstile_secret_will_clear": "The secret key will be removed when you save, and forms will stop accepting files.",
-  "tenantSettings.turnstile_secret_will_save": "The new secret key will be saved."
+  "tenantSettings.turnstile_secret_will_save": "The new secret key will be saved.",
+  "tenantSettings.usage_storage_breakdown": "Media {{media}} · Form files {{forms}}"
 }

@@ -59,6 +59,7 @@ const activityLogSchema = new Schema({
       'form.file.download',
       'form.file.retention_delete',
       'form.file.promote',
+      'form.responses.export',
       'other'
     ],
     index: true

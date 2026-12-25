@@ -13,6 +13,9 @@ import {
   isGroupSelected,
   toggleFileTypeGroup,
   describeMissingUploadSetup,
+  readBlobError,
+  toRangeEnd,
+  toRangeStart,
 } from './formFileUtils'
 
 const file = { uploadId: 'up-1', filename: 'cv.pdf', size: 2048, mimeType: 'application/pdf' }
@@ -37,6 +40,7 @@ describe('form response file values', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(2048)).toBe('2.0 KB')
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.0 MB')
+    expect(formatBytes(3.5 * 1024 ** 3)).toBe('3.50 GB')
     expect(formatBytes(undefined)).toBe('')
   })
 })
@@ -101,5 +105,26 @@ describe('upload readiness notice', () => {
     expect(describeMissingUploadSetup(undefined)).toEqual([])
     const missing = describeMissingUploadSetup({ ready: false, configured: true, planAllowed: false, turnstileConfigured: false })
     expect(missing.map((item) => item.key)).toEqual(['plan', 'turnstile'])
+  })
+})
+
+describe('response date filters and exports', () => {
+  it('includes the whole end day', () => {
+    const start = new Date(toRangeStart('2026-11-01'))
+    const end = new Date(toRangeEnd('2026-11-18'))
+    expect(start.getHours()).toBe(0)
+    expect(start.getDate()).toBe(1)
+    expect(end.getDate()).toBe(18)
+    expect([end.getHours(), end.getMinutes(), end.getSeconds(), end.getMilliseconds()]).toEqual([23, 59, 59, 999])
+    expect(toRangeStart('')).toBeUndefined()
+    expect(toRangeEnd('not-a-day')).toBeUndefined()
+  })
+
+  it('reads JSON errors returned to blob requests', async () => {
+    const blob = new Blob([JSON.stringify({ error: 'ExportTooLarge', details: { count: 20000, max: 10000 } })])
+    await expect(readBlobError({ response: { data: blob } })).resolves.toMatchObject({ error: 'ExportTooLarge' })
+    await expect(readBlobError({ response: { data: new Blob(['<html>']) } })).resolves.toBeNull()
+    await expect(readBlobError({ response: { data: { error: 'X' } } })).resolves.toEqual({ error: 'X' })
+    await expect(readBlobError(new Error('network'))).resolves.toBeNull()
   })
 })

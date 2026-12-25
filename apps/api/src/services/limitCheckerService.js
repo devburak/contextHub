@@ -172,24 +172,7 @@ class LimitCheckerService {
         // Files submitted through forms live in the private bucket and count
         // toward the same quota. Pending uploads reserve their declared size
         // until their presigned link expires.
-        const formUploadAgg = await FormUpload.aggregate([
-          {
-            $match: {
-              tenantId: tenant._id,
-              $or: [
-                { status: { $in: ['completed', 'attached'] } },
-                { status: 'pending', expiresAt: { $gt: new Date() } },
-              ],
-            },
-          },
-          {
-            $group: {
-              _id: null,
-              totalSize: { $sum: { $ifNull: ['$size', '$declaredSize'] } },
-            },
-          },
-        ]);
-        currentUsage += formUploadAgg.length > 0 ? formUploadAgg[0].totalSize : 0;
+        currentUsage += await FormUpload.sumActiveStorage(tenant._id);
         
         // Cache for 1 hour
         if (localRedisClient.isEnabled()) {

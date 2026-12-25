@@ -541,3 +541,68 @@ describe('promoteUpload', () => {
     await expect(service.promoteUpload(args)).rejects.toMatchObject({ code: 'UploadNotFound', statusCode: 404 });
   });
 });
+
+describe('form files tab', () => {
+  const chain = (items) => ({ sort: () => ({ skip: () => ({ limit: () => ({ select: () => ({ lean: async () => items }) }) }) }) });
+  const objectFormId = '64b0000000000000000000f1';
+
+  it('lists received files with filters, newest first', async () => {
+    const find = vi.spyOn(FormUpload, 'find').mockReturnValue(chain([{
+      uploadId: 'up-1', responseId: 'r1', fieldId: 'cv-id', fieldName: 'cv', originalName: 'cv (1).pdf', extension: 'pdf',
+      mimeType: 'application/pdf', size: 10, status: 'attached', scanStatus: 'not_scanned', attachedAt: new Date(1)
+    }]));
+    FormUpload.countDocuments.mockResolvedValue(41);
+
+    const result = await service.listFormFiles({
+      tenantId, formId: objectFormId,
+      filters: { status: 'available', category: 'document', search: 'cv (1)' },
+      pagination: { page: 2, limit: 500 }
+    });
+
+    const query = find.mock.calls[0][0];
+    expect(query).toMatchObject({ tenantId, formId: objectFormId, responseId: { $ne: null }, status: 'attached' });
+    expect(query.extension.$in).toEqual(expect.arrayContaining(['pdf', 'docx', 'csv']));
+    expect(query.extension.$in).not.toContain('png');
+    expect(query.originalName).toEqual({ $regex: 'cv \\(1\\)', $options: 'i' });
+    expect(result.pagination).toEqual({ page: 2, limit: 100, total: 41, pages: 1 });
+    expect(result.items[0]).toMatchObject({ uploadId: 'up-1', responseId: 'r1', filename: 'cv (1).pdf', category: 'document', status: 'attached' });
+  });
+
+  it('shows every received file when unfiltered, but never abandoned uploads', async () => {
+    const find = vi.spyOn(FormUpload, 'find').mockReturnValue(chain([]));
+    await service.listFormFiles({ tenantId, formId: objectFormId, filters: { status: 'bogus', category: 'zip' } });
+    expect(find.mock.calls[0][0]).toEqual({
+      tenantId, formId: objectFormId, responseId: { $ne: null }, status: { $in: ['attached', 'promoted', 'expired', 'deleted'] }
+    });
+  });
+
+  it('summarises counts and sizes by state and type', async () => {
+    const aggregate = vi.spyOn(FormUpload, 'aggregate').mockResolvedValue([
+      { _id: { status: 'attached', extension: 'pdf' }, count: 3, bytes: 300 },
+      { _id: { status: 'attached', extension: 'png' }, count: 2, bytes: 200 },
+      { _id: { status: 'promoted', extension: 'jpg' }, count: 1, bytes: 50 },
+      { _id: { status: 'expired', extension: 'pdf' }, count: 4, bytes: 400 },
+      { _id: { status: 'deleted', extension: 'mp4' }, count: 1, bytes: 10 }
+    ]);
+    vi.spyOn(FormUpload, 'findOne').mockReturnValue({ sort: () => ({ select: () => ({ lean: async () => ({ retainUntil: new Date(9) }) }) }) });
+
+    const stats = await service.getFormFileStats({ tenantId, formId: objectFormId });
+
+    const match = aggregate.mock.calls[0][0][0].$match;
+    expect(String(match.tenantId)).toBe(tenantId);
+    expect(match.tenantId).not.toBe(tenantId); // cast to ObjectId for the aggregation
+    expect(String(match.formId)).toBe(objectFormId);
+    expect(stats.total).toEqual({ count: 11, bytes: 960 });
+    expect(stats.available).toEqual({ count: 5, bytes: 500 });
+    expect(stats.promoted).toEqual({ count: 1, bytes: 50 });
+    expect(stats.removed).toEqual({ count: 5, bytes: 410 });
+    expect(stats.availableByCategory.document).toEqual({ count: 3, bytes: 300 });
+    expect(stats.availableByCategory.image).toEqual({ count: 2, bytes: 200 });
+    expect(stats.nextDeletionAt).toEqual(new Date(9));
+  });
+
+  it('rejects a malformed form id instead of matching nothing', async () => {
+    await expect(service.getFormFileStats({ tenantId, formId: 'not-an-id' }))
+      .rejects.toMatchObject({ code: 'FormNotFound', statusCode: 404 });
+  });
+});

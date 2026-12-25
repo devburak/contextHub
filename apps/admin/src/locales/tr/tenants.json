@@ -322,5 +322,6 @@
   "tenantSettings.turnstile_secret_empty": "Gizli anahtar girilmedi; formlar dosya kabul edemez.",
   "tenantSettings.turnstile_secret_kept": "Kaydetmediğiniz sürece mevcut gizli anahtar korunur.",
   "tenantSettings.turnstile_secret_will_clear": "Kaydedildiğinde gizli anahtar kaldırılacak ve formlar dosya kabul etmeyecek.",
-  "tenantSettings.turnstile_secret_will_save": "Yeni gizli anahtar kaydedilecek."
+  "tenantSettings.turnstile_secret_will_save": "Yeni gizli anahtar kaydedilecek.",
+  "tenantSettings.usage_storage_breakdown": "Medya {{media}} · Form dosyaları {{forms}}"
 }

@@ -6,6 +6,7 @@ const Fastify = require('fastify')
 const auth = require('../middleware/auth')
 const auditService = require('../services/auditService')
 const formUploadService = require('../services/formUploadService')
+const formResponseExportService = require('../services/formResponseExportService')
 const routePath = require.resolve('./forms')
 
 const tenantId = '64b000000000000000000001'
@@ -96,5 +97,65 @@ describe('admin form file routes', () => {
     expect(response.statusCode).toBe(409)
     expect(response.json()).toMatchObject({ error: 'PromotionRequiresScan' })
     expect(auditService.logSecurityEvent).not.toHaveBeenCalled()
+  })
+
+  it('exports responses as an attachment for editors and records it', async () => {
+    vi.spyOn(formResponseExportService, 'exportResponses').mockResolvedValue({
+      filename: 'basvuru-yanitlar-20261119.xlsx',
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      body: Buffer.from('PK-data'),
+      rowCount: 7,
+    })
+    const url = '/forms/64b0000000000000000000f1/responses/export?format=xlsx&status=processed&startDate=2026-11-01T00:00:00Z'
+
+    const viewer = await call('GET', url, 'viewer')
+    const response = await call('GET', url, 'editor')
+
+    expect(viewer.statusCode).toBe(403)
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    expect(response.headers['content-disposition']).toBe('attachment; filename="basvuru-yanitlar-20261119.xlsx"')
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.rawPayload.toString()).toBe('PK-data')
+    expect(formResponseExportService.exportResponses).toHaveBeenCalledWith({
+      tenantId,
+      formId: '64b0000000000000000000f1',
+      format: 'xlsx',
+      locale: 'tr',
+      filters: { status: 'processed', startDate: '2026-11-01T00:00:00Z', endDate: undefined },
+    })
+    expect(auditService.logSecurityEvent).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'form.responses.export',
+      metadata: expect.objectContaining({ format: 'xlsx', rows: 7 }),
+    }))
+  })
+
+  it('explains an export that is too large', async () => {
+    vi.spyOn(formResponseExportService, 'exportResponses').mockRejectedValue(
+      new formResponseExportService.FormExportError('ExportTooLarge', 'too many', 422, { count: 20000, max: 10000 })
+    )
+    const response = await call('GET', '/forms/64b0000000000000000000f1/responses/export', 'admin')
+    expect(response.statusCode).toBe(422)
+    expect(response.json()).toMatchObject({ error: 'ExportTooLarge', details: { count: 20000, max: 10000 } })
+    expect(auditService.logSecurityEvent).not.toHaveBeenCalled()
+  })
+
+  it('lists files and statistics for any member', async () => {
+    vi.spyOn(formUploadService, 'listFormFiles').mockResolvedValue({ items: [], pagination: { page: 1, limit: 20, total: 0, pages: 0 } })
+    vi.spyOn(formUploadService, 'getFormFileStats').mockResolvedValue({ total: { count: 0, bytes: 0 } })
+
+    const list = await call('GET', '/forms/64b0000000000000000000f1/files?status=available&category=image&search=cv&page=2', 'viewer')
+    const stats = await call('GET', '/forms/64b0000000000000000000f1/files/stats', 'viewer')
+    const badFilter = await call('GET', '/forms/64b0000000000000000000f1/files?status=everything', 'viewer')
+
+    expect(list.statusCode).toBe(200)
+    expect(formUploadService.listFormFiles).toHaveBeenCalledWith({
+      tenantId,
+      formId: '64b0000000000000000000f1',
+      filters: { status: 'available', category: 'image', search: 'cv' },
+      pagination: { page: 2, limit: 20 },
+    })
+    expect(stats.json()).toEqual({ stats: { total: { count: 0, bytes: 0 } } })
+    expect(badFilter.statusCode).toBe(400)
   })
 })

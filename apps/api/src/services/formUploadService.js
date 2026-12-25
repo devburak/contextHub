@@ -6,7 +6,7 @@
  * A file only becomes part of a response after its content has been verified.
  */
 const crypto = require('crypto');
-const { FormUpload, Tenant } = require('@contexthub/common');
+const { FormUpload, Tenant, mongoose } = require('@contexthub/common');
 const policy = require('./formUploadPolicy');
 const storage = require('./formUploadStorage');
 const sessions = require('./formUploadSession');
@@ -723,6 +723,148 @@ async function promoteUpload({ tenantId, formId, responseId, uploadId, userId })
   };
 }
 
+// Files that reached a response, grouped the way the admin "Files" tab filters them.
+const RECEIVED_FILE_FILTERS = Object.freeze({
+  available: { status: 'attached' },
+  promoted: { status: 'promoted' },
+  removed: { status: { $in: ['expired', 'deleted'] } }
+});
+const RECEIVED_STATUSES = ['attached', 'promoted', 'expired', 'deleted'];
+const FILE_CATEGORIES = ['image', 'document', 'video', 'audio'];
+const MAX_FILE_PAGE_SIZE = 100;
+
+function toObjectId(value) {
+  const text = String(value || '');
+  if (!mongoose.Types.ObjectId.isValid(text) || !/^[a-f0-9]{24}$/i.test(text)) {
+    throw new FormUploadError('FormNotFound', 'Form not found', 404);
+  }
+  return new mongoose.Types.ObjectId(text);
+}
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extensionsOfCategory(category) {
+  return policy.ALLOWED_EXTENSIONS.filter((ext) => policy.ALLOWED_TYPES[ext].category === category);
+}
+
+function categoryOf(extension) {
+  return policy.ALLOWED_TYPES[extension]?.category || 'document';
+}
+
+/**
+ * Files received by one form (attached to a response at some point), for the
+ * admin "Files" tab. Abandoned uploads that never reached a response are not listed.
+ */
+async function listFormFiles({ tenantId, formId, filters = {}, pagination = {} }) {
+  const query = { tenantId, formId, responseId: { $ne: null }, status: { $in: RECEIVED_STATUSES } };
+
+  if (filters.status && RECEIVED_FILE_FILTERS[filters.status]) {
+    Object.assign(query, RECEIVED_FILE_FILTERS[filters.status]);
+  }
+  if (filters.category && FILE_CATEGORIES.includes(filters.category)) {
+    query.extension = { $in: extensionsOfCategory(filters.category) };
+  }
+  const search = String(filters.search || '').trim().slice(0, 100);
+  if (search) {
+    query.originalName = { $regex: escapeRegex(search), $options: 'i' };
+  }
+
+  const page = Math.max(1, Number.parseInt(pagination.page, 10) || 1);
+  const limit = Math.min(MAX_FILE_PAGE_SIZE, Math.max(1, Number.parseInt(pagination.limit, 10) || 20));
+
+  const [uploads, total] = await Promise.all([
+    FormUpload.find(query)
+      .sort({ attachedAt: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select('uploadId responseId fieldId fieldName originalName extension mimeType size status scanStatus retainUntil attachedAt promotedAt deleteReason mediaId')
+      .lean(),
+    FormUpload.countDocuments(query)
+  ]);
+
+  return {
+    items: uploads.map((upload) => ({
+      uploadId: upload.uploadId,
+      responseId: upload.responseId ? String(upload.responseId) : null,
+      fieldId: upload.fieldId,
+      fieldName: upload.fieldName,
+      filename: upload.originalName,
+      extension: upload.extension,
+      category: categoryOf(upload.extension),
+      mimeType: upload.mimeType,
+      size: upload.size || 0,
+      status: upload.status,
+      scanStatus: upload.scanStatus,
+      retainUntil: upload.retainUntil || null,
+      receivedAt: upload.attachedAt || null,
+      promotedAt: upload.promotedAt || null,
+      deleteReason: upload.deleteReason || null,
+      mediaId: upload.mediaId ? String(upload.mediaId) : null
+    })),
+    pagination: { page, limit, total, pages: Math.ceil(total / limit) }
+  };
+}
+
+const emptyBucket = () => ({ count: 0, bytes: 0 });
+
+/**
+ * Counts and sizes of the files a form has received, for the admin overview.
+ */
+async function getFormFileStats({ tenantId, formId }) {
+  // Aggregation pipelines do not cast ids the way queries do.
+  const tenantObjectId = toObjectId(tenantId);
+  const formObjectId = toObjectId(formId);
+  const groups = await FormUpload.aggregate([
+    { $match: { tenantId: tenantObjectId, formId: formObjectId, responseId: { $ne: null }, status: { $in: RECEIVED_STATUSES } } },
+    {
+      $group: {
+        _id: { status: '$status', extension: '$extension' },
+        count: { $sum: 1 },
+        bytes: { $sum: { $ifNull: ['$size', 0] } }
+      }
+    }
+  ]);
+
+  const stats = {
+    total: emptyBucket(),
+    available: emptyBucket(),
+    promoted: emptyBucket(),
+    removed: emptyBucket(),
+    // Files still held in the private bucket, by type.
+    availableByCategory: Object.fromEntries(FILE_CATEGORIES.map((category) => [category, emptyBucket()])),
+    nextDeletionAt: null
+  };
+
+  for (const group of groups) {
+    const { status, extension } = group._id || {};
+    const add = (bucket) => {
+      bucket.count += group.count;
+      bucket.bytes += group.bytes;
+    };
+    add(stats.total);
+    if (status === 'attached') {
+      add(stats.available);
+      add(stats.availableByCategory[categoryOf(extension)]);
+    } else if (status === 'promoted') {
+      add(stats.promoted);
+    } else {
+      add(stats.removed);
+    }
+  }
+
+  if (stats.available.count > 0) {
+    const next = await FormUpload.findOne({ tenantId, formId, status: 'attached', retainUntil: { $ne: null } })
+      .sort({ retainUntil: 1 })
+      .select('retainUntil')
+      .lean();
+    stats.nextDeletionAt = next?.retainUntil || null;
+  }
+
+  return stats;
+}
+
 module.exports = {
   MAX_UPLOAD_ATTEMPTS_PER_SESSION,
   FormUploadError,
@@ -745,5 +887,7 @@ module.exports = {
   getResponseFileStates,
   getCapabilities,
   promoteUpload,
+  listFormFiles,
+  getFormFileStats,
   getDownloadLink
 };

@@ -71,6 +71,27 @@ formUploadSchema.index({ status: 1, completedAt: 1 });
 formUploadSchema.index({ status: 1, retainUntil: 1 });
 formUploadSchema.index({ status: 1, deletedAt: 1 });
 
+/**
+ * Bytes this tenant's form files occupy in the private bucket, as counted
+ * toward the storage quota. Pending uploads reserve their declared size until
+ * their presigned link expires.
+ */
+formUploadSchema.statics.sumActiveStorage = async function sumActiveStorage(tenantId, now = new Date()) {
+  const result = await this.aggregate([
+    {
+      $match: {
+        tenantId,
+        $or: [
+          { status: { $in: ['completed', 'attached'] } },
+          { status: 'pending', expiresAt: { $gt: now } }
+        ]
+      }
+    },
+    { $group: { _id: null, totalSize: { $sum: { $ifNull: ['$size', '$declaredSize'] } } } }
+  ]);
+  return result.length > 0 ? result[0].totalSize : 0;
+};
+
 formUploadSchema.statics.UPLOAD_STATUSES = UPLOAD_STATUSES;
 formUploadSchema.statics.SCAN_STATUSES = SCAN_STATUSES;
 

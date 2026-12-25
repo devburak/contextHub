@@ -174,6 +174,38 @@ export async function promoteResponseFile({ formId, responseId, uploadId }) {
 }
 
 /**
+ * Download responses as CSV or XLSX. Resolves to { blob, filename }.
+ */
+export async function exportFormResponses({ id, format = 'csv', filters = {} }) {
+  const params = { format };
+  if (filters.status) params.status = filters.status;
+  if (filters.startDate) params.startDate = filters.startDate;
+  if (filters.endDate) params.endDate = filters.endDate;
+
+  const response = await apiClient.get(`${BASE}/${id}/responses/export`, { params, responseType: 'blob' });
+  const disposition = response.headers?.['content-disposition'] || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  return { blob: response.data, filename: match ? match[1] : `responses.${format}` };
+}
+
+/**
+ * Files received by a form (Files tab)
+ */
+export async function listFormFiles({ id, page = 1, limit = 20, filters = {} } = {}) {
+  const params = { page, limit };
+  if (filters.status) params.status = filters.status;
+  if (filters.category) params.category = filters.category;
+  if (filters.search) params.search = filters.search;
+  const response = await apiClient.get(`${BASE}/${id}/files`, { params });
+  return response.data;
+}
+
+export async function getFormFileStats({ id }) {
+  const response = await apiClient.get(`${BASE}/${id}/files/stats`);
+  return response.data.stats;
+}
+
+/**
  * Forms API object with all methods
  */
 export const formsApi = {
@@ -197,4 +229,7 @@ export const formsApi = {
   getFormUploadStatus: () => getFormUploadStatus(),
   getResponseFileDownload: (formId, responseId, uploadId) => getResponseFileDownload({ formId, responseId, uploadId }),
   promoteResponseFile: (formId, responseId, uploadId) => promoteResponseFile({ formId, responseId, uploadId }),
+  exportFormResponses: (id, params = {}) => exportFormResponses({ id, ...params }),
+  listFormFiles: (id, params = {}) => listFormFiles({ id, ...params }),
+  getFormFileStats: (id) => getFormFileStats({ id }),
 };

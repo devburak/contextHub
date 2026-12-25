@@ -6,6 +6,7 @@ const {
 } = require('../middleware/auth');
 const formService = require('../services/formService');
 const formUploadService = require('../services/formUploadService');
+const formResponseExportService = require('../services/formResponseExportService');
 const { logSecurityEvent } = require('../services/auditService');
 const {
   createFormSchema,
@@ -830,6 +831,151 @@ async function formRoutes(fastify) {
         error: 'ResponseGetFailed',
         message: error.message
       });
+    }
+  });
+
+  /**
+   * GET /api/forms/:id/responses/export
+   * Download the responses (with the list's filters) as CSV or XLSX
+   */
+  fastify.get('/forms/:id/responses/export', {
+    preHandler: [authenticate, requireEditor],
+    schema: {
+      tags: ['forms'],
+      description: `Download form responses as CSV or XLSX, using the same filters as the response list. At most ${formResponseExportService.MAX_EXPORT_ROWS} responses per export; files are listed by name and size, never by link. Every export is recorded in the activity log.`,
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          format: { type: 'string', enum: ['csv', 'xlsx'], default: 'csv' },
+          locale: { type: 'string', enum: ['tr', 'en'], default: 'tr' },
+          status: { type: 'string', enum: ['pending', 'processed', 'spam', 'deleted'] },
+          startDate: { type: 'string', format: 'date-time' },
+          endDate: { type: 'string', format: 'date-time' }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const { format, locale, status, startDate, endDate } = request.query;
+      const result = await formResponseExportService.exportResponses({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        format,
+        locale,
+        filters: { status, startDate, endDate }
+      });
+
+      await logSecurityEvent({
+        action: 'form.responses.export',
+        description: 'Form responses exported',
+        userId: request.user?._id || request.user?.id || null,
+        tenantId: request.tenantId,
+        metadata: {
+          formId: request.params.id,
+          format,
+          rows: result.rowCount,
+          filters: { status: status || null, startDate: startDate || null, endDate: endDate || null }
+        },
+        request
+      });
+
+      return reply
+        .header('Content-Type', result.contentType)
+        .header('Content-Disposition', `attachment; filename="${result.filename}"`)
+        .header('Cache-Control', 'no-store')
+        .send(result.body);
+    } catch (error) {
+      if (error.name === 'FormExportError') {
+        return reply.code(error.statusCode).send({ error: error.code, message: error.message, details: error.details });
+      }
+      if (error.name === 'CastError') {
+        return reply.code(404).send({ error: 'FormNotFound', message: 'Form not found' });
+      }
+      request.log.error({ err: error }, 'Failed to export form responses');
+      return reply.code(500).send({ error: 'FormExportFailed', message: 'Failed to export responses' });
+    }
+  });
+
+  const sendUploadError = (request, reply, error, fallback) => {
+    if (error.name === 'FormUploadError') {
+      return reply.code(error.statusCode).send({ error: error.code, message: error.message, details: error.details });
+    }
+    if (error.name === 'CastError') {
+      return reply.code(404).send({ error: 'FormNotFound', message: 'Form not found' });
+    }
+    request.log.error({ err: error }, fallback);
+    return reply.code(500).send({ error: 'FormFilesFailed', message: fallback });
+  };
+
+  /**
+   * GET /api/forms/:id/files
+   * Files received by this form, with filters
+   */
+  fastify.get('/forms/:id/files', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['forms'],
+      description: 'List the files received by a form (attached to a response at some point), newest first.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['available', 'promoted', 'removed'] },
+          category: { type: 'string', enum: ['image', 'document', 'video', 'audio'] },
+          search: { type: 'string', maxLength: 100 },
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const { status, category, search, page, limit } = request.query;
+      const result = await formUploadService.listFormFiles({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        filters: { status, category, search },
+        pagination: { page, limit }
+      });
+      return reply.send(result);
+    } catch (error) {
+      return sendUploadError(request, reply, error, 'Failed to list form files');
+    }
+  });
+
+  /**
+   * GET /api/forms/:id/files/stats
+   * Counts and sizes of the files received by this form
+   */
+  fastify.get('/forms/:id/files/stats', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['forms'],
+      description: 'Counts and sizes of the files a form has received: still stored, moved to media, removed, and stored files by type.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const stats = await formUploadService.getFormFileStats({ tenantId: request.tenantId, formId: request.params.id });
+      return reply.send({ stats });
+    } catch (error) {
+      return sendUploadError(request, reply, error, 'Failed to read form file statistics');
     }
   });
 

@@ -60,3 +60,18 @@ describe('form upload plan gate', () => {
     await expect(entitlement.isAllowed(tenantId, { loadFeatures: async () => ['forms.file-uploads'] })).resolves.toBe(true);
   });
 });
+
+describe('FormUpload.sumActiveStorage', () => {
+  it('counts completed and attached files and unexpired pending uploads', async () => {
+    const aggregate = vi.spyOn(FormUpload, 'aggregate').mockResolvedValue([{ totalSize: 1234 }]);
+    const now = new Date('2026-11-19T00:00:00Z');
+    await expect(FormUpload.sumActiveStorage('t1', now)).resolves.toBe(1234);
+    expect(aggregate.mock.calls[0][0][0].$match).toEqual({
+      tenantId: 't1',
+      $or: [{ status: { $in: ['completed', 'attached'] } }, { status: 'pending', expiresAt: { $gt: now } }]
+    });
+
+    aggregate.mockResolvedValue([]);
+    await expect(FormUpload.sumActiveStorage('t1')).resolves.toBe(0);
+  });
+});

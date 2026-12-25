@@ -14,6 +14,7 @@ import { collectionsApi } from '../../lib/api/collections.js'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import ApiTokenManager from '../../components/ApiTokenManager.jsx'
 import TenantTabs from '../../components/TenantTabs.jsx'
+import { formatBytes } from '../../components/forms/formFileUtils'
 
 const EMPTY_STATE = {
   smtp: {
@@ -900,6 +901,14 @@ export default function TenantSettings() {
                     <p className="text-lg font-semibold text-gray-900 mt-1">
                       {formatStorageUsage(limitsQuery.data?.usage?.storage)}
                     </p>
+                    {limitsQuery.data?.usage?.storage?.breakdown?.formUploads > 0 && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {t('tenantSettings.usage_storage_breakdown', {
+                          media: formatBytes(limitsQuery.data.usage.storage.breakdown.media),
+                          forms: formatBytes(limitsQuery.data.usage.storage.breakdown.formUploads),
+                        })}
+                      </p>
+                    )}
                   </div>
 
                   <div className="p-4 bg-emerald-50 rounded-lg border border-emerald-100">

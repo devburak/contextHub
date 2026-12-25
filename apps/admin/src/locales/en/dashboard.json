@@ -45,5 +45,6 @@
   "dashboard.updating": "Updating...",
   "dashboard.user_slots_remaining": "{{value}} seats left",
   "dashboard.view_my_tenants": "View My Tenants",
-  "dashboard.welcome": "Welcome, {{name}}! Here you can find an overview of how your tenant is performing."
+  "dashboard.welcome": "Welcome, {{name}}! Here you can find an overview of how your tenant is performing.",
+  "dashboard.storage_breakdown": "Media {{media}} · Form files {{forms}}"
 }

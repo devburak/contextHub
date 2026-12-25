@@ -5,6 +5,7 @@ import { fetchDashboardActivities, fetchDashboardSummary, fetchApiStats } from '
 import { fetchTenantLimits } from '../lib/api/subscriptions.js'
 import { tenantAPI } from '../lib/tenantAPI.js'
 import RecentActivities from '../components/RecentActivities.jsx'
+import { formatBytes } from '../components/forms/formFileUtils'
 
 const ACTIVITY_PAGE_SIZE = 10
 
@@ -700,6 +701,14 @@ export default function Dashboard() {
                         })
                       )}
                     </p>
+                    {tenantLimits.usage.storage.breakdown?.formUploads > 0 && (
+                      <p className="mt-1 text-xs text-gray-500">
+                        {t('dashboard.storage_breakdown', {
+                          media: formatBytes(tenantLimits.usage.storage.breakdown.media),
+                          forms: formatBytes(tenantLimits.usage.storage.breakdown.formUploads),
+                        })}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div className="text-sm text-gray-400">{t('dashboard.load_failed')}</div>
