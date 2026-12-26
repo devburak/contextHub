@@ -84,7 +84,7 @@ export const PERMISSION_GROUPS = {
     PERMISSIONS.TENANTS_UPDATE,
     PERMISSIONS.TENANTS_DELETE
   ],
-  BILLING: [PERMISSIONS.BILLING_VIEW],
+  BILLING: [PERMISSIONS.BILLING_VIEW, PERMISSIONS.BILLING_MANAGE],
   CONTENT: [
     PERMISSIONS.CONTENT_VIEW,
     PERMISSIONS.CONTENT_CREATE,
@@ -203,7 +203,13 @@ export const MANAGE_IMPLIED_PERMISSIONS = {
   ]
 }
 
-const MANAGE_PERMISSION_SET = new Set(Object.keys(MANAGE_IMPLIED_PERMISSIONS))
+// Managing goes beyond the listed permissions here, so holding those does not imply it.
+const EXPLICIT_MANAGE_PERMISSIONS = new Set([PERMISSIONS.BILLING_MANAGE])
+
+// Shown as the permissions they consist of, and not as a choice of their own.
+const DERIVED_MANAGE_PERMISSIONS = new Set(
+  Object.keys(MANAGE_IMPLIED_PERMISSIONS).filter((permission) => !EXPLICIT_MANAGE_PERMISSIONS.has(permission))
+)
 
 export const expandPermissions = (permissions = []) => {
   const set = new Set(permissions.filter(Boolean))
@@ -214,6 +220,7 @@ export const expandPermissions = (permissions = []) => {
   })
 
   Object.entries(MANAGE_IMPLIED_PERMISSIONS).forEach(([managePermission, impliedPermissions]) => {
+    if (EXPLICIT_MANAGE_PERMISSIONS.has(managePermission)) return
     if (impliedPermissions.every((permission) => set.has(permission))) {
       set.add(managePermission)
     }
@@ -223,14 +230,16 @@ export const expandPermissions = (permissions = []) => {
 }
 
 export const stripManagePermissions = (permissions = []) => {
-  return permissions.filter((permission) => !MANAGE_PERMISSION_SET.has(permission))
+  return permissions.filter((permission) => !DERIVED_MANAGE_PERMISSIONS.has(permission))
 }
 
 export const normalizePermissionsForSave = (permissions = []) => {
   const set = new Set(permissions.filter(Boolean))
 
   Object.entries(MANAGE_IMPLIED_PERMISSIONS).forEach(([managePermission, impliedPermissions]) => {
-    if (impliedPermissions.every((permission) => set.has(permission))) {
+    if (EXPLICIT_MANAGE_PERMISSIONS.has(managePermission)) {
+      if (set.has(managePermission)) impliedPermissions.forEach((permission) => set.add(permission))
+    } else if (impliedPermissions.every((permission) => set.has(permission))) {
       set.add(managePermission)
     } else {
       set.delete(managePermission)

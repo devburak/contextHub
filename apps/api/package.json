@@ -27,6 +27,7 @@
     "cron:consumers": "node scripts/consumer-cron.js",
     "cron:tenant-purge": "node src/scripts/purgeDeletedTenants.js",
     "db:migrate-tenant-provisioning": "node src/scripts/dropLegacySelfServiceTenantIndex.js",
+    "db:migrate-billing-permissions": "node src/scripts/splitBillingPermissions.js",
     "db:seed-plans": "node src/scripts/seedSubscriptionPlans.js",
     "db:seed-flags": "node src/scripts/seedFeatureFlags.js",
     "edge:sync-kv": "node src/scripts/syncEdgeGatewayKv.js"
