@@ -1,4 +1,5 @@
 const { tenantContext } = require('../middleware/auth');
+const tenantContextStore = require('@contexthub/common/src/tenantContext');
 const { checkRequestLimit } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const localRedisClient = require('../lib/localRedis');
@@ -386,6 +387,7 @@ async function validateApiKey(request, reply) {
 
   // Set tenant ID from API token
   request.tenantId = apiToken.tenantId.toString();
+  tenantContextStore.setContext({ tenantId: request.tenantId });
   request.apiToken = apiToken;
 
   if (await checkRequestLimit(request, reply)) {

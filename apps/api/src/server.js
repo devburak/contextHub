@@ -312,9 +312,10 @@ async function buildServer(options = {}) {
     done();
   });
 
-  // Initialize async context per request for tenant scoping
+  // Initialize async context per request for tenant scoping. Every request gets its
+  // own store, which the authentication hooks fill later.
   app.addHook('onRequest', (request, reply, done) => {
-    tenantContext.run({}, done);
+    tenantContext.run({ route: `${request.method} ${request.routeOptions?.url || 'unknown'}` }, done);
   });
 
   // Register API usage logger after tenant resolution

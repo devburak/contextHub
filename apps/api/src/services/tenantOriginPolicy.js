@@ -1,4 +1,5 @@
 const { Domain, Tenant, TenantSettings } = require('@contexthub/common');
+const { runUnscoped } = require('@contexthub/common/src/tenantContext');
 
 const POLICY_CACHE_TTL_MS = Number(process.env.TENANT_ORIGIN_CACHE_TTL_MS) || 60 * 1000;
 
@@ -105,11 +106,12 @@ async function loadPolicies() {
     return policyCache.policies;
   }
 
-  const [tenants, settings, verifiedDomains] = await Promise.all([
+  // The cache serves every tenant, whichever request happens to fill it.
+  const [tenants, settings, verifiedDomains] = await runUnscoped(() => Promise.all([
     Tenant.find({ status: 'active' }).select('_id').lean(),
     TenantSettings.find({}).select('tenantId edgeGateway').lean(),
     Domain.find({ status: 'verified' }).select('tenantId host').lean(),
-  ]);
+  ]));
 
   const activeTenantIds = new Set(tenants.map((tenant) => tenant._id.toString()));
   const policiesByTenant = new Map();
