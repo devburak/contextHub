@@ -8,6 +8,7 @@ import { adminPluginTenantTabs } from '../plugins/registry.jsx'
 // anahtarıyla tanımlanır ve render sırasında çözülür.
 const TABS = [
   { id: 'settings', labelKey: 'tenantTabs.settings', to: '/varliklar/ayarlar' },
+  { id: 'brand', labelKey: 'tenantTabs.brand', to: '/varliklar/marka' },
   { id: 'media', labelKey: 'tenantTabs.media', to: '/varliklar/medya' },
   { id: 'ai', labelKey: 'tenantTabs.ai', to: '/varliklar/ai-erisimi' },
   { id: 'webhooks', labelKey: 'tenantTabs.webhooks', to: '/varliklar/webhooks' }
@@ -21,7 +22,7 @@ export default function TenantTabs({ active }) {
 
   return (
     <div className="border-b border-gray-200 mb-6">
-      <nav className="-mb-px flex space-x-6" aria-label={t('tenantTabs.aria_label')}>
+      <nav className="-mb-px flex space-x-6 overflow-x-auto whitespace-nowrap" aria-label={t('tenantTabs.aria_label')}>
         {tabs.map((tab) => {
           const locked = Boolean(tab.feature && !hasFeature(tab.feature))
           return (
