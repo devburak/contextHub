@@ -223,6 +223,13 @@ class TenantSettingsService {
     return settings;
   }
 
+  async notifyBrandingRestored(tenantId, updatedAt) {
+    edgeCachePurgeService.purgeTenantCache(tenantId).catch((error) => {
+      console.error('[TenantSettings] Edge cache purge failed:', error.message);
+    });
+    await this.#emitUpdated(tenantId, { changed: ['branding'], updatedAt });
+  }
+
   // Deleting a linked image, or editing its alt text, changes the brand as well.
   async notifyBrandMediaChanged(tenantId, mediaIds) {
     const linked = await TenantSettings.exists({

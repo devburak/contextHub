@@ -7,6 +7,22 @@ const { brandingSchema, brandImageSchema } = require('./tenantSettings').schemas
 const publicBrandFields = { ...brandingSchema.properties };
 delete publicBrandFields.voice;
 
+const publicBrandSchema = {
+  type: 'object',
+  nullable: true,
+  properties: {
+    ...publicBrandFields,
+    name: { type: 'string', nullable: true },
+    logo: { type: 'string', nullable: true },
+    favicon: { type: 'string', nullable: true },
+    faviconUrl: { type: 'string', nullable: true },
+    images: {
+      type: 'object',
+      properties: Object.fromEntries(IMAGE_FIELDS.map((name) => [name, brandImageSchema]))
+    }
+  }
+};
+
 /**
  * Tenant Info Route
  * Public tenant information accessible via API tokens
@@ -41,21 +57,7 @@ async function tenantInfoRoutes(fastify) {
                 status: { type: 'string' }
               }
             },
-            branding: {
-              type: 'object',
-              nullable: true,
-              properties: {
-                ...publicBrandFields,
-                name: { type: 'string', nullable: true },
-                logo: { type: 'string', nullable: true },
-                favicon: { type: 'string', nullable: true },
-                faviconUrl: { type: 'string', nullable: true },
-                images: {
-                  type: 'object',
-                  properties: Object.fromEntries(IMAGE_FIELDS.map((name) => [name, brandImageSchema]))
-                }
-              }
-            },
+            branding: publicBrandSchema,
             metadata: {
               type: 'object',
               nullable: true,
@@ -123,6 +125,28 @@ async function tenantInfoRoutes(fastify) {
         message: 'Failed to get tenant information'
       });
     }
+  });
+
+  fastify.get('/tenant/brand', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['tenant'],
+      description: 'Get the public brand profile for the current tenant',
+      security: [{ bearerAuth: [] }, { apiToken: [] }],
+      response: {
+        200: { type: 'object', properties: { branding: publicBrandSchema } }
+      }
+    }
+  }, async (request, reply) => {
+    const tenantId = request.tenantId;
+    const [tenant, settings] = await Promise.all([
+      Tenant.findById(tenantId).select('name').lean(),
+      TenantSettings.findOne({ tenantId }).select('branding').lean()
+    ]);
+    if (!tenant) return reply.code(404).send({ error: 'NotFound', message: 'Tenant not found' });
+    const branding = settings?.branding ? await getPublicBranding(tenant, settings.branding) : null;
+    allowEdgeCache(request, reply);
+    return { branding };
   });
 
   /**

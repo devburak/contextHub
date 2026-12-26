@@ -104,6 +104,58 @@ describe.skipIf(!uri)('brand profile with a real database', () => {
     expect((await save({ siteName: 'Alpha 2', images: { logo: id } })).statusCode).toBe(200);
   });
 
+  it('serves the same public branding separately without tenant metadata or voice', async () => {
+    await save({ siteName: 'Example brand', voice: 'Private writing guidance' });
+    const info = await call('GET', '/tenant/info', undefined, 'viewer');
+    const brand = await call('GET', '/tenant/brand', undefined, 'viewer');
+    expect(brand.statusCode).toBe(200);
+    expect(brand.json()).toEqual({ branding: info.json().branding });
+    expect(brand.json().branding).toMatchObject({ siteName: 'Example brand' });
+    expect(brand.body).not.toContain('Private writing guidance');
+    const anonymous = await app.inject({
+      method: 'GET', url: '/api/tenant/brand', headers: { 'x-tenant-id': String(tenant._id) },
+    });
+    expect(anonymous.statusCode).toBe(401);
+  });
+
+  it('restores only the brand profile, keeps existing settings, and ignores unavailable media', async () => {
+    const { mongoose } = common;
+    const facade = require('./lib/extensionRestoreFacade').createExtensionRestoreFacade();
+    const settings = mongoose.connection.db.collection('tenantsettings');
+    await settings.insertOne({
+      tenantId: tenant._id,
+      smtp: { host: 'smtp.example.test', password: 'unchanged-test-value' },
+      metadata: { local: true },
+    });
+    const image = await addImage('restored-logo');
+    const logo = new mongoose.Types.ObjectId((image.media || image)._id);
+    await common.Media.updateOne({ _id: logo }, { $set: { mimeType: 'image/png' } });
+    const foreign = new mongoose.Types.ObjectId();
+    await common.Media.collection.insertOne({
+      _id: foreign, tenantId: new mongoose.Types.ObjectId(), status: 'active', mimeType: 'image/png',
+      url: 'https://images.example.test/foreign.png',
+    });
+    const branding = {
+      siteName: 'Restored', primaryColor: 'navy', logoUrl: '/old-logo.png', voice: 'Friendly',
+      images: { logo: { $oid: String(logo) }, favicon: { $oid: String(foreign) } },
+    };
+    const target = { tenantId: String(tenant._id), branding };
+    expect(await facade.inspectTenantBranding(target)).toEqual({ available: true, exists: false });
+    expect(await settings.findOne({ tenantId: tenant._id })).not.toHaveProperty('branding');
+    expect(await facade.restoreTenantBranding(target)).toEqual({ restored: true, omittedImages: 1 });
+    expect(await settings.findOne({ tenantId: tenant._id })).toMatchObject({
+      branding: { siteName: 'Restored', primaryColor: 'navy', logoUrl: '/old-logo.png', voice: 'Friendly', images: { logo } },
+      smtp: { host: 'smtp.example.test', password: 'unchanged-test-value' },
+      metadata: { local: true },
+    });
+    expect(await facade.restoreTenantBranding({ ...target, branding: { siteName: 'Second backup' } }))
+      .toEqual({ restored: false, reason: 'existing' });
+    expect((await call('GET', '/tenant/brand', undefined, 'viewer')).json().branding).toMatchObject({
+      siteName: 'Restored', images: { favicon: null },
+    });
+    expect((await events()).map(({ payload }) => payload.changed)).toEqual([['branding']]);
+  });
+
   it('names the changed sections without their values', async () => {
     await call('PUT', '/tenant-settings', { smtp: { host: 'mail.example.test', password: 'hidden-value' }, metadata: { a: 1 } });
     const [event] = await events();

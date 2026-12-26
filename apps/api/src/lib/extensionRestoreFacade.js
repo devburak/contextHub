@@ -1,4 +1,6 @@
 const { Tenant, mongoose } = require('@contexthub/common');
+const { hasStoredBranding, prepareRestoredBranding } = require('../services/brandProfile');
+const tenantSettingsService = require('../services/tenantSettingsService');
 
 const TENANT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const RESTORABLE_COLLECTIONS = Object.freeze([
@@ -74,7 +76,53 @@ function createExtensionRestoreFacade(options = {}) {
     });
   }
 
+  function brandingRecord(tenantId) {
+    return database().collection('tenantsettings').findOne({ tenantId }, { projection: { branding: 1 } });
+  }
+
   return Object.freeze({
+    async inspectTenantBranding({ tenantId, branding } = {}) {
+      const targetTenantId = new mongoose.Types.ObjectId(normalizeTenantId(tenantId));
+      const previous = await brandingRecord(targetTenantId);
+      const exists = hasStoredBranding(previous?.branding);
+      const value = mongoose.mongo.BSON.EJSON.deserialize(branding);
+      const available = exists ? hasStoredBranding(value) : Boolean(await prepareRestoredBranding(targetTenantId, value));
+      return Object.freeze({ available, exists });
+    },
+
+    async restoreTenantBranding({ tenantId, branding } = {}) {
+      const normalizedTenantId = normalizeTenantId(tenantId);
+      const targetTenantId = new mongoose.Types.ObjectId(normalizedTenantId);
+      const previous = await brandingRecord(targetTenantId);
+      if (hasStoredBranding(previous?.branding)) return Object.freeze({ restored: false, reason: 'existing' });
+      const prepared = await prepareRestoredBranding(
+        targetTenantId, mongoose.mongo.BSON.EJSON.deserialize(branding), { resolveMedia: true }
+      );
+      if (!prepared || !hasStoredBranding(prepared.branding)) {
+        return Object.freeze({ restored: false, reason: 'empty', omittedImages: prepared?.omittedImages ?? 0 });
+      }
+
+      const collection = database().collection('tenantsettings');
+      const updatedAt = new Date();
+      const values = { branding: prepared.branding, updatedAt };
+      const result = previous
+        ? await collection.updateOne({
+          _id: previous._id,
+          tenantId: targetTenantId,
+          branding: Object.hasOwn(previous, 'branding') ? previous.branding : { $exists: false }
+        }, { $set: values })
+        : await collection.updateOne({ tenantId: targetTenantId }, {
+          $setOnInsert: { ...values, createdAt: updatedAt }
+        }, { upsert: true });
+      const restored = Boolean(result.modifiedCount || result.upsertedCount);
+      if (restored) await tenantSettingsService.notifyBrandingRestored(normalizedTenantId, updatedAt);
+      return Object.freeze({
+        restored,
+        ...(restored ? {} : { reason: 'existing' }),
+        omittedImages: prepared.omittedImages
+      });
+    },
+
     async getTenant({ tenantId } = {}) {
       return findTenant(tenantId);
     },
