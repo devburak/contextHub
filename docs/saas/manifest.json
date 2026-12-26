@@ -8,8 +8,8 @@
     "en": "Build secure, cache-aware applications with the managed ContextHub service at ctxhub.net.",
     "tr": "ctxhub.net üzerindeki yönetilen ContextHub servisiyle güvenli ve cache uyumlu uygulamalar geliştirin."
   },
-  "version": "2026.11.16.1",
-  "updatedAt": "2026-11-16",
+  "version": "2026.12.26.1",
+  "updatedAt": "2026-12-26",
   "defaultSlug": "overview",
   "defaultLocale": "en",
   "aiLocale": "en",
@@ -238,6 +238,16 @@
       "audience": { "en": ["frontend", "backend", "editor"], "tr": ["frontend", "backend", "editör"] },
       "order": 60,
       "tags": ["media", "images", "variants", "upload"]
+    },
+    {
+      "slug": "brand-profile",
+      "files": { "en": "en/brand-profile.md", "tr": "tr/brand-profile.md" },
+      "title": { "en": "Brand profile", "tr": "Marka profili" },
+      "description": { "en": "Keep one brand per tenant and read its name, images, colors, and organization details from the API.", "tr": "Tenant başına tek marka tutun; ad, görsel, renk ve kurum bilgisini API'den okuyun." },
+      "category": { "en": "Content model", "tr": "İçerik modeli" },
+      "audience": { "en": ["frontend", "backend", "editor"], "tr": ["frontend", "backend", "editör"] },
+      "order": 63,
+      "tags": ["brand", "logo", "colors", "organization", "tone of voice"]
     },
     {
       "slug": "galleries",
