@@ -357,34 +357,20 @@ class RoleService {
       return { role: null, permissions: [] };
     }
 
-    let roleDoc = await this.resolveRole({
+    const roleDoc = await this.resolveRole({
       tenantId,
       roleId: membership.roleId,
       roleKey: membership.role
     });
-    let hasChanges = false;
 
+    // A role that no longer exists grants nothing until a new one is assigned.
     if (!roleDoc) {
-      roleDoc = await this.resolveRole({ tenantId, roleKey: ROLE_KEYS.OWNER })
-        || await this.resolveRole({ tenantId: null, roleKey: ROLE_KEYS.OWNER })
-        || await this.resolveRole({ tenantId, roleKey: ROLE_KEYS.ADMIN })
-        || await this.resolveRole({ tenantId: null, roleKey: ROLE_KEYS.ADMIN })
-        || roleDoc;
-
-      if (roleDoc) {
-        membership.role = roleDoc.key;
-        membership.roleId = roleDoc._id;
-        hasChanges = true;
-      }
+      return { role: null, permissions: [] };
     }
 
-    if (roleDoc && (!membership.roleId || String(membership.roleId) !== String(roleDoc._id))) {
+    if (!membership.roleId || String(membership.roleId) !== String(roleDoc._id)) {
       membership.roleId = roleDoc._id;
       membership.role = roleDoc.key;
-      hasChanges = true;
-    }
-
-    if (hasChanges) {
       await membership.save();
     }
 

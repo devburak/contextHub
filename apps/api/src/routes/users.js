@@ -309,15 +309,11 @@ async function userRoutes(fastify) {
     }
   }, async function(request, reply) {
     try {
-      // Owner rolünü sadece mevcut owner verebilir
-      if (request.body.role === 'owner' && request.userRole !== 'owner') {
-        return reply.code(403).send({ error: 'Only owner can assign owner role' });
-      }
-
       const membership = await userService.updateUserRole(
         request.params.id, 
         request.tenantId, 
-        request.body.role
+        request.body.role,
+        request.userRole
       );
 
       if (!membership) {
@@ -337,6 +333,12 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'OWNER_REQUIRED') {
+        return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
+      }
+      if (error.code === 'LAST_OWNER') {
+        return reply.code(400).send({ error: 'LastOwnerRestriction', message: error.message });
+      }
       const status = error.message === 'Role not found' ? 404 : 400;
       return reply.code(status).send({ error: 'RoleUpdateFailed', message: error.message });
     }
@@ -378,7 +380,7 @@ async function userRoutes(fastify) {
     }
   }, async function(request, reply) {
     try {
-      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId);
+      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId, request.userRole);
 
       if (!membership) {
         return reply.code(404).send({ error: 'User membership not found' });
@@ -392,6 +394,9 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'OWNER_REQUIRED') {
+        return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
+      }
       if (error.code === 'LAST_OWNER') {
         return reply.code(400).send({ error: 'LastOwnerRestriction', message: error.message });
       }
