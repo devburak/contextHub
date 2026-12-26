@@ -8,6 +8,7 @@ const mongoose = require('mongoose')
 const limitCheckerService = require('./limitCheckerService')
 const quotaAlertService = require('./quotaAlertService')
 const contentMarkdown = require('./contentMarkdown/queue')
+const tenantSettingsService = require('./tenantSettingsService')
 
 // Markdown files show the alt text and address of featured and gallery images.
 async function mediaChanged(tenantId, mediaIds) {
@@ -20,6 +21,8 @@ async function mediaChanged(tenantId, mediaIds) {
 
 function notifyMediaChanged(tenantId, mediaIds) {
   mediaChanged(tenantId, mediaIds).catch((error) => console.error('[contentMarkdown] Could not queue a media change:', error.message))
+  tenantSettingsService.notifyBrandMediaChanged(tenantId, mediaIds)
+    .catch((error) => console.error('[brand] Could not report a media change:', error.message))
 }
 
 const MAX_UPLOAD_BYTES = Number(process.env.R2_UPLOAD_MAX_MB || 100) * 1024 * 1024
