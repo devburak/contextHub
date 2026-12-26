@@ -8,6 +8,8 @@ Her tenant'ın tek bir marka profili vardır: ad, görseller, renkler, yazı tip
 
 `GET /api/tenant/info` profili `branding` altında döndürür. Tenant'ın geçerli her API token'ı okuyabilir.
 
+Yalnızca marka profiline ihtiyaç duyan istemciler `GET /api/tenant/brand` ile aynı `branding` nesnesini okuyabilir. Mevcut istemciler `GET /api/tenant/info` üzerinden devam edebilir.
+
 ```json
 {
   "branding": {

@@ -8,6 +8,8 @@ Edit it under **Tenants → Tenant Settings → Brand**. Editing needs the tenan
 
 `GET /api/tenant/info` returns the profile under `branding`. Any valid API token of the tenant can read it.
 
+Clients that only need the brand profile can read the same `branding` object from `GET /api/tenant/brand`. Existing clients can keep using `GET /api/tenant/info`.
+
 ```json
 {
   "branding": {

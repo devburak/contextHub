@@ -160,7 +160,7 @@ function createRestoreApi(restore, manifest) {
       );
     }
   }
-  return Object.freeze(Object.fromEntries([
+  const methods = [
     'getTenant',
     'findPopulatedCollections',
     'checkIdentity',
@@ -169,7 +169,11 @@ function createRestoreApi(restore, manifest) {
     'getMediaTarget',
     'putFile',
     'deleteFile'
-  ].map((method) => [method, restore[method].bind(restore)])));
+  ];
+  for (const method of ['inspectTenantBranding', 'restoreTenantBranding']) {
+    if (typeof restore[method] === 'function') methods.push(method);
+  }
+  return Object.freeze(Object.fromEntries(methods.map((method) => [method, restore[method].bind(restore)])));
 }
 
 function createExtensionApi(options) {

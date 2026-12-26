@@ -1,4 +1,4 @@
-const { Media } = require('@contexthub/common');
+const { Media, TenantSettings } = require('@contexthub/common');
 
 // The brand profile lives in TenantSettings.branding. Readers build pages, mails
 // and styles from it, so only plain values are stored: no markup and no CSS.
@@ -42,6 +42,7 @@ const MESSAGES = Object.freeze({
   phone: 'must be a phone number',
   country: 'must be a two-letter country code',
   media: 'must be an active image in the media library',
+  format: 'must be a brand profile object',
   platform: 'is not a supported platform',
   too_many: `can have at most ${MAX_SOCIAL_LINKS} links`,
 });
@@ -217,12 +218,63 @@ async function getPublicBranding(tenant, branding) {
   };
 }
 
+const LEGACY_FIELDS = Object.freeze(['name', 'logo', 'favicon', 'faviconUrl']);
+const EMPTY_BRANDING = JSON.stringify(serializeBranding(null));
+
+function hasStoredBranding(branding) {
+  return Boolean(branding && (
+    LEGACY_FIELDS.some((field) => typeof branding[field] === 'string' && branding[field].trim()) ||
+    JSON.stringify(serializeBranding(branding)) !== EMPTY_BRANDING
+  ));
+}
+
+function isLocalBrandUrl(value) {
+  return value.startsWith('/') && !value.startsWith('//') && !/[\s<>"'`\\]/.test(value)
+    && value.length <= MAX_URL_LENGTH;
+}
+
+async function prepareRestoredBranding(tenantId, branding, { resolveMedia = false } = {}) {
+  if (!branding || typeof branding !== 'object' || Array.isArray(branding)) {
+    throw new BrandProfileError('profile', 'format');
+  }
+  if (!hasStoredBranding(branding)) return null;
+
+  const { images, ...values } = serializeBranding(branding);
+  const draft = new TenantSettings({ tenantId, branding: {} });
+
+  // Preserve safe values accepted before the current edit validation was added.
+  for (const field of COLOR_FIELDS) {
+    if (/^[a-z]{3,24}$/i.test(values[field])) draft.branding.set(field, values[field]);
+  }
+  if (isLocalBrandUrl(values.logoUrl)) draft.branding.set('logoUrl', values.logoUrl);
+  await applyBranding(draft, values, tenantId);
+  const restored = draft.branding.toObject({ minimize: true });
+
+  for (const field of LEGACY_FIELDS) {
+    const value = clean(branding[field]);
+    if (!value) continue;
+    if (field === 'name') restored[field] = checkText('siteName', value);
+    else restored[field] = isLocalBrandUrl(value) ? value : checkUrl(field, value);
+  }
+
+  const validIds = Object.values(images).filter((id) => id && OBJECT_ID_PATTERN.test(id));
+  const found = resolveMedia ? await findImages(tenantId, validIds) : new Map();
+  const linked = Object.entries(images).filter(([, id]) => found.has(id));
+  if (linked.length) {
+    for (const [field, id] of linked) draft.branding.set(`images.${field}`, id);
+    restored.images = draft.branding.toObject().images;
+  }
+  return { branding: restored, omittedImages: Object.values(images).filter((id) => id && !found.has(id)).length };
+}
+
 module.exports = {
   BrandProfileError,
   IMAGE_FIELDS,
   SOCIAL_PLATFORMS,
   applyBranding,
   getPublicBranding,
+  hasStoredBranding,
+  prepareRestoredBranding,
   resolveBrandImages,
   serializeBranding,
 };
