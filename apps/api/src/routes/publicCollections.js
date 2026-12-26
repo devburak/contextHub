@@ -13,6 +13,7 @@ const {
 } = require('../services/collectionTypeService');
 const { extractTrustedClientIp } = require('../services/clientIp');
 const RedisRateLimitStore = require('../services/redisRateLimitStore');
+const edgeCachePurgeService = require('../services/edgeCachePurgeService');
 const {
   entryListQuerySchema,
   collectionQuerySchema
@@ -147,6 +148,16 @@ function getFromCache(key) {
   return cached.value;
 }
 
+// These reads are cached in front of the API as well, and a change purges only
+// that copy. The one kept here would fill it with old data again.
+function getReadFromCache(key) {
+  return edgeCachePurgeService.isEnabled() ? null : getFromCache(key);
+}
+
+function setReadCache(key, value) {
+  if (!edgeCachePurgeService.isEnabled()) setCache(key, value);
+}
+
 function setCache(key, value, ttl = DEFAULT_CACHE_TTL_MS) {
   cacheStore.set(key, {
     value,
@@ -261,7 +272,7 @@ async function publicCollectionRoutes(fastify) {
       JSON.stringify(query)
     ]);
 
-    const cached = getFromCache(cacheKey);
+    const cached = getReadFromCache(cacheKey);
     if (cached) {
       return reply.send(cached);
     }
@@ -281,7 +292,7 @@ async function publicCollectionRoutes(fastify) {
         pagination: result.pagination
       };
 
-      setCache(cacheKey, response);
+      setReadCache(cacheKey, response);
       return reply.send(response);
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entries');
@@ -321,7 +332,7 @@ async function publicCollectionRoutes(fastify) {
       request.params.slug
     ]);
 
-    const cached = getFromCache(cacheKey);
+    const cached = getReadFromCache(cacheKey);
     if (cached) {
       return reply.send(cached);
     }
@@ -341,7 +352,7 @@ async function publicCollectionRoutes(fastify) {
 
       const [entryWithLabels] = attachEnumLabels({ items: [entry], collectionType });
       const response = { entry: sanitiseEntry(entryWithLabels) };
-      setCache(cacheKey, response);
+      setReadCache(cacheKey, response);
       return reply.send(response);
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entry');

@@ -45,9 +45,21 @@ oluşturmaz.
 | API token ile veya anonim yapılan standart API isteği | 1 |
 | API token ile yapılan başarılı semantic arama sorgusu | 5 |
 | Oturum açılarak yönetim panelinden yapılan istek | 0 |
-| Edge cache'ten dönen yanıt | 0 |
+| Edge cache'ten dönen API yanıtı | 1 |
+| Medya alan adından sunulan dosya veya görsel | 0 |
 
-Kota dolduğunda API trafiği durur; yönetim paneli kullanılmaya devam eder.
+ContextHub edge önbelleği yanıt sürelerini kısaltır. Desteklenen herkese açık menü,
+form, koleksiyon ve yerleşim okumaları dahil, bu önbellekten sunulan standart API
+yanıtları bir istek birimi kullanır. Kullanımı öngörülebilir tutmak için
+[uygulamanızda katmanlı önbellekleme](./caching.md) kullanın. Uygulamanızın ContextHub'a
+istek göndermeden kendi önbelleğinden sunduğu yanıtlar API kotasına yansımaz.
+
+Aylık kota dolduğunda kota uygulanan uçlar `429` döndürebilir. Yönetim paneli ve
+herkese açık menü ve yerleşim okumaları erişilebilir kalır.
+
+İstek fiyatlandırmasını kullanım ve hizmet sunum maliyetleri ışığında değerlendiriyoruz.
+Güncel ücretler, kotalar ve varsa kullanıma bağlı ücretler ilgili paket veya sözleşme
+koşullarına tabidir.
 
 ## Satın alma ve yenileme
 

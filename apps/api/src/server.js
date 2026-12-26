@@ -23,6 +23,7 @@ const { bootstrapExtensions } = require('./lib/pluginHost');
 const { extractTrustedClientIp } = require('./services/clientIp');
 const RedisRateLimitStore = require('./services/redisRateLimitStore');
 const { createErrorLocalizationHook } = require('./middleware/localizeErrors');
+const { purgeAfterContentChange } = require('./lib/edgeCache');
 
 // Load environment variables from a local .env file when present.  Production deployments should use secrets management instead.
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
@@ -320,6 +321,7 @@ async function buildServer(options = {}) {
 
   // Register API usage logger after tenant resolution
   app.addHook('onResponse', apiLogger);
+  app.addHook('onResponse', purgeAfterContentChange);
 
   // Register routes with /api prefix
   await app.register(require('./routes/auth'), { prefix: '/api' });
@@ -348,6 +350,7 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/publicForms'), { prefix: '/api' });
   await app.register(require('./routes/dashboard'), { prefix: '/api' });
   await app.register(require('./routes/apiUsageSync'), { prefix: '/api' });
+  await app.register(require('./routes/edgeUsage'), { prefix: '/api' });
   await app.register(require('./routes/subscriptionPlans'), { prefix: '/api' });
   await app.register(require('./routes/billing'), { prefix: '/api' });
   await app.register(require('./routes/billingWebhooks'), { prefix: '/api' });

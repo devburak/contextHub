@@ -1,5 +1,6 @@
 const galleryService = require('../services/galleryService');
 const { tenantContext, authenticate, requireEditor } = require('../middleware/auth');
+const { allowEdgeCache } = require('../lib/edgeCache');
 
 async function galleryRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
@@ -26,6 +27,7 @@ async function galleryRoutes(fastify) {
       page,
       limit
     });
+    allowEdgeCache(request, reply, result.items);
     return reply.send(result);
   });
 
@@ -46,6 +48,7 @@ async function galleryRoutes(fastify) {
         tenantId: request.tenantId,
         galleryId: request.params.id
       });
+      allowEdgeCache(request, reply, [gallery]);
       return reply.send({ gallery });
     } catch (error) {
       return reply.code(404).send({ error: 'GalleryNotFound', message: error.message });

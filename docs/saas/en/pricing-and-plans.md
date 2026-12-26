@@ -44,9 +44,20 @@ separate site allowance.
 | Standard API request made with an API token or anonymously | 1 |
 | Successful semantic search query made with an API token | 5 |
 | Signed-in request from the admin panel | 0 |
-| Response served from the edge cache | 0 |
+| API response served from the edge cache | 1 |
+| File or image served from the media domain | 0 |
 
-When the quota is exhausted, API traffic stops; the admin panel remains available.
+The ContextHub edge cache reduces response times. A standard API response served
+from it uses one request unit, including eligible public menu, form, collection,
+and placement reads. For predictable usage, use [layered caching in your application](./caching.md).
+Responses your own cache serves without calling ContextHub do not use API request units.
+
+When a monthly quota is exhausted, endpoints that enforce it can return `429`.
+The admin panel and public menu and placement reads remain available.
+
+We review request pricing in light of usage and the cost of delivering the service.
+Current fees, quotas, and any usage-based charges are governed by the applicable plan
+or agreement.
 
 ## Buying and renewal
 

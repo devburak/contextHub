@@ -1,6 +1,6 @@
 # Caching and freshness
 
-Cache safe ContextHub Cloud reads in layers. The goal is to reduce latency and API traffic without crossing tenants or serving drafts.
+Use layered caching in your application to serve eligible content faster and reduce API traffic. The ContextHub edge cache reduces response times for calls that reach ContextHub. A standard API response served from that cache uses one request unit.
 
 ## Recommended order
 
@@ -8,7 +8,9 @@ Cache safe ContextHub Cloud reads in layers. The goal is to reduce latency and A
 request/render deduplication -> 30–60s application cache -> ContextHub Edge Gateway
 ```
 
-Use Redis or another shared cache when multiple application instances must share results. Keep the TTL as a fallback and use verified webhooks for fast invalidation.
+Start by deduplicating identical requests within a render or server request. Cache eligible responses in your application and use Redis or another shared cache when multiple instances need the same results. A response that your own cache serves without calling ContextHub does not use an API request unit. Use a bounded TTL and invalidate affected entries with verified webhooks.
+
+For public assets and pages that are safe to share, you can also cache the rendered result on your CDN. Keep tenant-specific or authenticated results in a server-side cache that preserves their access boundaries. See [Quotas and usage](./quotas.md) for metering and rate-limit behavior.
 
 ## Cache key
 

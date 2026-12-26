@@ -4,7 +4,7 @@ ContextHub Cloud plans can include a monthly API request quota. Integrations sho
 
 Quota is a billing and service-usage boundary. It is separate from short-window abuse throttles, authentication, permissions, and tenant suspension.
 
-Quota is measured in request units. Signed-in admin panel requests do not consume quota, and the panel stays available when the quota is exhausted. See [Pricing and plans](./pricing-and-plans.md) for the units charged per operation.
+Quota is measured in request units. A standard API response uses one unit whether it is served by the ContextHub edge cache or by the API server. Signed-in admin panel requests and downloads served directly from the media domain use zero units. See [Pricing and plans](./pricing-and-plans.md) for units per operation.
 
 ## Response headers
 
@@ -49,7 +49,7 @@ Do not call this endpoint before every API request. Read response headers on nor
 
 ## Handle quota exhaustion
 
-An exhausted monthly quota returns `429 RequestLimitExceeded`:
+An exhausted monthly quota can return `429 RequestLimitExceeded` on endpoints that enforce the quota, including responses the edge cache could otherwise serve. Public menu and placement reads stay available and continue to be counted. Usage and quota enforcement can take a short time to reflect recent requests.
 
 ```json
 {
@@ -72,8 +72,8 @@ When `error` is `RequestLimitExceeded`:
 
 ## Budget-aware integration
 
-- Cache published reads for a short bounded TTL and invalidate them through webhooks.
-- Deduplicate identical requests during SSR or a single render.
+- Deduplicate identical requests during SSR or a single render, then serve eligible published reads from an application or shared cache with a short TTL.
+- Invalidate affected entries through verified webhooks. A response served from your cache without a call to ContextHub does not use an API request unit.
 - Include tenant, normalized path/query, locale, and representation version in cache keys.
 - Avoid polling when webhooks can drive freshness.
 - Track remaining quota at warning thresholds such as 20%, 10%, and 5%.

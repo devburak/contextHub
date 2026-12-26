@@ -4,6 +4,7 @@ const {
   requireEditor,
 } = require('../middleware/auth')
 const categoryService = require('../services/categoryService')
+const { allowEdgeCache } = require('../lib/edgeCache')
 
 async function categoryRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
@@ -48,6 +49,7 @@ async function categoryRoutes(fastify) {
         page,
         ids,
       })
+      allowEdgeCache(request, reply)
       return reply.send(result)
     } catch (error) {
       request.log.error({ err: error }, 'Failed to list categories')
@@ -105,6 +107,7 @@ async function categoryRoutes(fastify) {
         tenantId: request.tenantId,
         categoryId: request.params.id,
       })
+      allowEdgeCache(request, reply)
       return reply.send({ category })
     } catch (error) {
       request.log.error({ err: error }, 'Failed to get category')

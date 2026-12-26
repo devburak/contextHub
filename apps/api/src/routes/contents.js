@@ -6,6 +6,7 @@ const {
 const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
 const contentMarkdown = require('../services/contentMarkdown/queue')
+const { allowEdgeCache } = require('../lib/edgeCache')
 
 // Adds the address of the public Markdown file, so a front end can announce it.
 // Reading content must keep working even if this lookup fails.
@@ -97,6 +98,7 @@ async function contentRoutes(fastify) {
           tenantId: request.tenantId,
           result
         })
+        allowEdgeCache(request, reply, result.items)
         return reply.send(publicResult)
       }
       return reply.send(result)
@@ -210,6 +212,7 @@ async function contentRoutes(fastify) {
           tenantId: request.tenantId,
           content
         })
+        allowEdgeCache(request, reply, [content])
         return reply.send({ content: publicContent })
       }
       return reply.send({ content })
@@ -241,6 +244,7 @@ async function contentRoutes(fastify) {
           tenantId: request.tenantId,
           content
         })
+        allowEdgeCache(request, reply, [content])
         return reply.send({ content: publicContent })
       }
       return reply.send({ content })
@@ -481,6 +485,7 @@ async function contentRoutes(fastify) {
         tenantId: request.tenantId,
         status
       })
+      allowEdgeCache(request, reply, [{ status }])
       return reply.send(result)
     } catch (error) {
       request.log.error({ err: error }, 'Failed to get archive statistics')
