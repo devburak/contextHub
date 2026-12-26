@@ -4,7 +4,7 @@ ContextHub Cloud planları aylık API istek kotası içerebilir. Entegrasyonlar 
 
 Kota bir billing ve servis-kullanım sınırıdır. Kısa pencereli abuse throttle, authentication, permission ve tenant suspension'dan ayrıdır.
 
-Kota istek birimiyle ölçülür. Yönetim paneli oturumundan yapılan istekler kotadan düşmez ve kota dolduğunda panel açık kalır. İşlem başına birimler için [Fiyatlandırma ve paketler](./pricing-and-plans.md) sayfasına bakın.
+Kota istek birimiyle ölçülür. Standart API yanıtı, ContextHub edge önbelleğinden veya API sunucusundan gelse de bir birim kullanır. Oturum açılarak yönetim panelinden yapılan istekler ve doğrudan medya alan adından yapılan indirmeler sıfır birim kullanır. İşlem başına birimler için [Fiyatlandırma ve paketler](./pricing-and-plans.md) sayfasına bakın.
 
 ## Response header'ları
 
@@ -49,7 +49,7 @@ Bu endpoint'i her API isteğinden önce çağırmayın. Normal trafikte response
 
 ## Kota tükenmesini yönetme
 
-Tükenmiş aylık kota `429 RequestLimitExceeded` döner:
+Aylık kota dolduğunda, edge önbelleğinden sunulabilecek yanıtlar dahil, kota uygulanan uçlar `429 RequestLimitExceeded` döndürebilir. Herkese açık menü ve yerleşim okumaları erişilebilir kalır ve sayılmaya devam eder. Son isteklerin kullanım verilerine ve kota uygulamasına yansıması kısa sürebilir.
 
 ```json
 {
@@ -72,8 +72,8 @@ Tükenmiş aylık kota `429 RequestLimitExceeded` döner:
 
 ## Bütçe duyarlı entegrasyon
 
-- Published okumaları kısa ve sınırlı TTL ile cache'leyin; webhook ile invalidate edin.
-- SSR veya tek render içindeki aynı istekleri deduplicate edin.
+- SSR veya tek bir render içindeki aynı istekleri birleştirin. Uygun yayımlanmış okumaları kısa ömürlü bir uygulama önbelleğinden veya paylaşımlı önbellekten sunun.
+- Etkilenen önbellek kayıtlarını doğrulanmış webhook'larla yenileyin. Kendi önbelleğinizden ContextHub'a istek göndermeden sunduğunuz yanıtlar API kotasına yansımaz.
 - Cache key'e tenant, normalize path/query, locale ve representation version ekleyin.
 - Webhook freshness sağlayabiliyorsa polling yapmayın.
 - Kalan kotayı %20, %10 ve %5 gibi warning eşiklerinde izleyin.

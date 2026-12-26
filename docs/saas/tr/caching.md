@@ -1,6 +1,6 @@
 # Cache ve güncellik
 
-Güvenli ContextHub Cloud okumalarını katmanlı cache'leyin. Amaç tenant sınırını aşmadan veya draft sunmadan gecikme ve API trafiğini azaltmaktır.
+Uygun içerikleri daha hızlı sunmak ve API trafiğini azaltmak için uygulamanızda katmanlı önbellekleme kullanın. ContextHub edge önbelleği, ContextHub'a ulaşan isteklerin yanıt süresini kısaltır. Bu önbellekten sunulan standart API yanıtı bir istek birimi kullanır.
 
 ## Önerilen sıra
 
@@ -8,7 +8,9 @@ Güvenli ContextHub Cloud okumalarını katmanlı cache'leyin. Amaç tenant sın
 request/render deduplication -> 30–60sn uygulama cache'i -> ContextHub Edge Gateway
 ```
 
-Birden fazla uygulama instance'ı sonucu paylaşacaksa Redis veya başka bir shared cache kullanın. TTL'i fallback olarak tutun ve hızlı invalidation için doğrulanmış webhook'ları kullanın.
+Bir sayfa işlenirken veya tek bir sunucu isteği sırasında oluşan aynı çağrıları birleştirin. Uygun yanıtları uygulamanızda önbelleğe alın. Birden fazla uygulama örneği aynı sonuçları kullanıyorsa Redis veya başka bir paylaşımlı önbellek kullanın. Kendi önbelleğinizden ContextHub'a istek göndermeden sunduğunuz yanıtlar API kotasına yansımaz. Önbellek süresini sınırlayın ve etkilenen kayıtları doğrulanmış webhook'larla yenileyin.
+
+Herkese açık ve paylaşılması güvenli sayfaları ve dosyaları kendi CDN'inizde de önbelleğe alabilirsiniz. Tenant'a veya oturuma özgü yanıtları, erişim sınırlarını koruyan sunucu tarafı önbellekte saklayın. Ölçüm ve limitler için [Kotalar ve kullanım](./quotas.md) sayfasına bakın.
 
 ## Cache anahtarı
 
