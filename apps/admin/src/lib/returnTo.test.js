@@ -3,6 +3,7 @@ import {
   checkoutReturnTo,
   loginPathFor,
   readCheckoutIntent,
+  requestedReturnTo,
   returnToFromLocation,
   safeReturnTo,
   signupPathFor,
@@ -31,6 +32,13 @@ describe('checkout return navigation', () => {
       .toBe(`/select-tenant?returnTo=${encodeURIComponent('/semantic-search?a=1&b=2')}`)
     expect(loginPathFor(returnToFromLocation({ pathname: '/' }))).toBe('/login')
     expect(returnToFromLocation({ pathname: '/login', search: '?returnTo=//evil.example' })).toBe('')
+  })
+
+  it('continues to the requested page once a tenant is chosen', () => {
+    expect(requestedReturnTo({ search: '?returnTo=%2Fsemantic-search%3Fa%3D1' })).toBe('/semantic-search?a=1')
+    expect(requestedReturnTo({ state: { returnTo: '/forms' } })).toBe('/forms')
+    expect(requestedReturnTo({ search: '?returnTo=https://evil.example' })).toBe('')
+    expect(requestedReturnTo({})).toBe('')
   })
 
   it('rejects external redirects and unknown catalog values', () => {

@@ -16,12 +16,17 @@ export function safeReturnTo(value, fallback = '') {
   }
 }
 
+/** The page that a sign-in or site selection page was asked to continue to. */
+export function requestedReturnTo({ search = '', state = null }) {
+  return safeReturnTo(state?.returnTo || new URLSearchParams(search).get('returnTo'))
+}
+
 const AUTH_PATHS = new Set(['/', '/login', '/auth/login', '/signup'])
 
 /** The page to come back to after signing in, from the page that asked for it. */
-export function returnToFromLocation({ pathname, search = '' }) {
+export function returnToFromLocation({ pathname, search = '', state = null }) {
   return AUTH_PATHS.has(pathname)
-    ? safeReturnTo(new URLSearchParams(search).get('returnTo'))
+    ? requestedReturnTo({ search, state })
     : safeReturnTo(`${pathname}${search}`)
 }
 

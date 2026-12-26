@@ -53,11 +53,11 @@ import {
   setCsrfToken,
 } from './lib/api.js'
 import { adminPluginPages } from './plugins/registry.jsx'
-import { loginPathFor, returnToFromLocation, tenantSelectionPathFor } from './lib/returnTo.js'
+import { loginPathFor, requestedReturnTo, returnToFromLocation, tenantSelectionPathFor } from './lib/returnTo.js'
 
-function RedirectKeepingPage({ pathFor, keep = true }) {
+function RedirectKeepingPage({ pathFor, keep = true, from = returnToFromLocation }) {
   const location = useLocation()
-  return <Navigate to={pathFor(keep ? returnToFromLocation(location) : '')} replace />
+  return <Navigate to={pathFor(keep ? from(location) : '')} replace />
 }
 
 function App() {
@@ -440,7 +440,7 @@ function App() {
               ))}
             </Route>
             {/* Fallback catch-all when authenticated */}
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<RedirectKeepingPage pathFor={(returnTo) => returnTo || '/'} from={requestedReturnTo} />} />
           </Routes>
         )}
         </AuthContext.Provider>
