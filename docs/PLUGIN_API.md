@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `8`
+- API revision: `9`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -71,6 +71,7 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   entitlements,
   settings,
   secrets, // only with tenant.secrets.manage
+  apiTokens, // only with tenant.api-tokens.issue
   log,
 }
 ```
@@ -163,6 +164,24 @@ API revision 8:
   API ile ayni plugin manifest ve plugin ortam degiskenlerini almalidir.
   Yuklu veya zorunlu tutulan `semantic-search` eklentisinde bu fonksiyon yoksa
   cron, tenant kayitlarina dokunmadan durur.
+
+API revision 9, `tenant.api-tokens.issue` capability'si ile `context.apiTokens`
+facade'ini ekler:
+
+```js
+const { id, token, expiresAt } = await context.apiTokens.issue(request, {
+  name, role, scopes, canPublish, expiresInDays,
+})
+```
+
+Token yalniz dogrulanmis bir owner oturumunun kendi tenant'i icin uretilir; API token'i
+ile veya baska bir rolle cagrilamaz. Rol en fazla `editor`, scope `read`/`write`, sure
+1-365 gundur; `canPublish` acikca verilir. Deger yalniz bu cevapta doner. Token panelin
+token listesinde gorunur ve oradan silinir.
+
+Yayinlama yetkisi olmayan (`canPublish: false`) token, yazma route'larina varsayilan
+olarak erisemez. Ziyaretcinin gordugu hicbir seyi degistirmeyen bir plugin route'u
+bunu Fastify route config'inde bildirir: `config: { allowsDraftWrites: true }`.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

@@ -19,6 +19,9 @@ const apiTokenSchema = new Schema({
     type: [{ type: String }],
     default: []
   },
+  // false: the token may prepare drafts but not change what visitors see.
+  // Tokens created before this field exists keep publishing.
+  canPublish: { type: Boolean, default: true },
   expiresAt: { type: Date },
   lastUsedAt: { type: Date },
   lastAuditAt: { type: Date },

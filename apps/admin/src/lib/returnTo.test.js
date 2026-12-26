@@ -3,9 +3,11 @@ import {
   checkoutReturnTo,
   loginPathFor,
   readCheckoutIntent,
+  returnToFromLocation,
   safeReturnTo,
   signupPathFor,
   tenantCreationPathFor,
+  tenantSelectionPathFor,
 } from './returnTo.js'
 
 describe('checkout return navigation', () => {
@@ -16,6 +18,19 @@ describe('checkout return navigation', () => {
     expect(loginPathFor(returnTo)).toContain(encodeURIComponent(returnTo))
     expect(signupPathFor(returnTo)).toContain(encodeURIComponent(returnTo))
     expect(tenantCreationPathFor(returnTo)).toBe('/varliklar/yeni?plan=promax&interval=year')
+  })
+
+  it('comes back to the page that was opened before signing in', () => {
+    const page = { pathname: '/semantic-search', search: '?a=1&b=2' }
+    const login = new URL(loginPathFor(returnToFromLocation(page)), 'https://admin.example')
+
+    expect(login.pathname).toBe('/login')
+    expect(login.searchParams.get('returnTo')).toBe('/semantic-search?a=1&b=2')
+    // Choosing a tenant after the login keeps the same page, not the login page.
+    expect(tenantSelectionPathFor(returnToFromLocation(login)))
+      .toBe(`/select-tenant?returnTo=${encodeURIComponent('/semantic-search?a=1&b=2')}`)
+    expect(loginPathFor(returnToFromLocation({ pathname: '/' }))).toBe('/login')
+    expect(returnToFromLocation({ pathname: '/login', search: '?returnTo=//evil.example' })).toBe('')
   })
 
   it('rejects external redirects and unknown catalog values', () => {

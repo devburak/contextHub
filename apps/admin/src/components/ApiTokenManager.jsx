@@ -47,6 +47,7 @@ export default function ApiTokenManager({ tenantId }) {
   const [newTokenRole, setNewTokenRole] = useState('viewer')
   const [newTokenScopes, setNewTokenScopes] = useState(['read'])
   const [newTokenPermissions, setNewTokenPermissions] = useState([])
+  const [newTokenCanPublish, setNewTokenCanPublish] = useState(true)
   const [newTokenExpires, setNewTokenExpires] = useState(90)
   const [createdToken, setCreatedToken] = useState(null)
   const [editingToken, setEditingToken] = useState(null)
@@ -79,6 +80,7 @@ export default function ApiTokenManager({ tenantId }) {
       setNewTokenRole('viewer')
       setNewTokenScopes(['read'])
       setNewTokenPermissions([])
+      setNewTokenCanPublish(true)
       setNewTokenExpires(90)
       setFeedback({ type: 'success', message: t('apiToken.create_success') })
     },
@@ -119,6 +121,7 @@ export default function ApiTokenManager({ tenantId }) {
       role: newTokenRole,
       scopes: newTokenScopes,
       permissions: newTokenPermissions,
+      canPublish: newTokenCanPublish,
       ...(newTokenExpires === '' ? {} : { expiresInDays: newTokenExpires }),
     }
     if (editingToken) {
@@ -142,6 +145,7 @@ export default function ApiTokenManager({ tenantId }) {
     setNewTokenRole('viewer')
     setNewTokenScopes(['read'])
     setNewTokenPermissions([])
+    setNewTokenCanPublish(true)
     setNewTokenExpires(90)
     setFeedback({ type: '', message: '' })
   }
@@ -152,6 +156,7 @@ export default function ApiTokenManager({ tenantId }) {
     setNewTokenRole(token.role || 'viewer')
     setNewTokenScopes(token.scopes?.length ? token.scopes : ['read'])
     setNewTokenPermissions(token.permissions || [])
+    setNewTokenCanPublish(token.canPublish !== false)
     setNewTokenExpires('')
     setFeedback({ type: '', message: '' })
     setShowModal(true)
@@ -250,6 +255,9 @@ export default function ApiTokenManager({ tenantId }) {
                           {t(ROLE_BADGE_LABEL_KEYS[token.role] || ROLE_BADGE_LABEL_KEYS.viewer)}
                         </span>
                         <span>{t('apiToken.scopes_summary', { scopes: token.scopes.join(', ') })}</span>
+                        {token.canPublish === false && token.scopes.some((scope) => scope !== 'read') && (
+                          <span>{t('apiToken.drafts_only')}</span>
+                        )}
                         {token.permissions?.length > 0 && (
                           <span>{t('apiToken.features_summary', { count: token.permissions.length })}</span>
                         )}
@@ -461,6 +469,20 @@ export default function ApiTokenManager({ tenantId }) {
                           </label>
                         ))}
                       </div>
+                      {newTokenScopes.some((scope) => scope !== 'read') && (
+                        <label className="mt-3 flex items-start border-t border-gray-100 pt-3">
+                          <input
+                            type="checkbox"
+                            checked={newTokenCanPublish}
+                            onChange={(event) => setNewTokenCanPublish(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                          />
+                          <span className="ml-2 text-sm text-gray-700">
+                            {t('apiToken.publish_label')}
+                            <span className="block text-xs text-gray-500">{t('apiToken.publish_hint')}</span>
+                          </span>
+                        </label>
+                      )}
                     </div>
 
                     <div>

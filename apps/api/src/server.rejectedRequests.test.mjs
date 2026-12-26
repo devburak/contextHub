@@ -138,7 +138,7 @@ beforeEach(() => {
   vi.spyOn(common.Membership, 'findOne').mockImplementation(() => chain(() => ({ role: 'owner', status: 'active' })));
   vi.spyOn(common.BillingSubscription, 'findOne').mockImplementation(() => chain(() => state.pastDue));
   vi.spyOn(common.ApiToken, 'findOne').mockImplementation(() => chain(() => ({
-    _id: 'token', tenantId: TENANT_ID, role: 'owner', scopes: state.scopes, createdBy: USER_ID, lastAuditAt: new Date(),
+    _id: 'token', tenantId: TENANT_ID, role: 'owner', scopes: state.scopes, canPublish: state.canPublish, createdBy: USER_ID, lastAuditAt: new Date(),
   })));
   vi.spyOn(roleService, 'resolveRole').mockResolvedValue(null);
   vi.spyOn(tokenBlacklist, 'isJtiRevoked').mockImplementation(async () => Boolean(state.revoked));
@@ -191,6 +191,40 @@ describe('rejected requests', () => {
     // Guards against the walk silently testing nothing.
     expect(rejected).toBeGreaterThanOrEqual(atLeast);
   }, 30000);
+});
+
+describe('an API token without the publish permission', () => {
+  const isWrite = ({ method }) => !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const reached = async (canPublish) => {
+    state.canPublish = canPublish;
+    const urls = [];
+    for (const route of routes.filter(isWrite)) {
+      const result = await send(route, apiToken());
+      if (result.status === 200) urls.push(`${route.method} ${route.url}`);
+      expect(result.ranAfterSend).toEqual([]);
+    }
+    return urls;
+  };
+
+  it('reaches only the writes that check for drafts themselves', async () => {
+    const withPermission = await reached(true);
+    const withoutPermission = await reached(false);
+    // Public and internal endpoints do not look at the token at all.
+    const withoutToken = (url) => /^\w+ \/api\/(public|auth|cron|edge|billing|api-usage-sync)\//.test(url);
+
+    expect(withoutPermission.filter((url) => !withoutToken(url)).sort()).toEqual([
+      'POST /api/collections/:key/entries',
+      'POST /api/contents',
+      'PUT /api/collections/:key/entries/:id',
+      'PUT /api/contents/:id',
+    ]);
+    expect(withPermission.length).toBeGreaterThan(withoutPermission.length + 30);
+  }, 30000);
+
+  it('keeps the permission for tokens created before it existed', async () => {
+    state.canPublish = undefined;
+    expect((await send({ method: 'DELETE', url: '/api/contents/:id' }, apiToken())).status).toBe(200);
+  });
 });
 
 describe('handlers that authenticate on their own', () => {
