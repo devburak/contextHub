@@ -92,6 +92,7 @@
   "errors.PasswordResetFailed": "Şifre sıfırlanamadı.",
   "errors.PasswordUpdateNotAllowed": "Şifre bu yolla güncellenemez.",
   "errors.PermissionDenied": "Erişim reddedildi.",
+  "errors.PermissionGrantDenied": "Kendinizde olmayan bir izni veremezsiniz.",
   "errors.PresignFailed": "Yükleme bağlantısı oluşturulamadı.",
   "errors.ProfileUpdateFailed": "Profil güncellenemedi.",
   "errors.ProfileUpdateNotAllowed": "Bu profil alanı güncellenemez.",

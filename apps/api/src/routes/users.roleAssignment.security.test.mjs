@@ -27,7 +27,10 @@ describe('changing the membership of another user', () => {
     // Sign-in is not the subject here; the real schema, handler and services run.
     app.addHook('onRoute', (route) => {
       route.preHandler = async (request) => {
-        Object.assign(request, { user: { _id: OPERATOR }, tenantId: TENANT, userRole: operatorRole });
+        const { level, permissions } = roles.find(({ key }) => key === operatorRole);
+        Object.assign(request, {
+          user: { _id: OPERATOR }, tenantId: TENANT, userRole: operatorRole, roleLevel: level, userPermissions: permissions,
+        });
       };
     });
     operatorRole = 'admin';

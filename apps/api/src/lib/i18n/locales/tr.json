@@ -99,6 +99,7 @@
   "PasswordResetFailed": "Şifre sıfırlanamadı.",
   "PasswordUpdateNotAllowed": "Şifre bu yolla güncellenemez.",
   "PermissionDenied": "Erişim reddedildi.",
+  "PermissionGrantDenied": "Kendinizde olmayan bir izni veremezsiniz.",
   "PresignFailed": "Yükleme bağlantısı oluşturulamadı.",
   "ProfileUpdateFailed": "Profil güncellenemedi.",
   "ProfileUpdateNotAllowed": "Bu profil alanı güncellenemez.",
