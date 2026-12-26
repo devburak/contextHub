@@ -45,7 +45,8 @@ oluşturmaz.
 | API token ile veya anonim yapılan standart API isteği | 1 |
 | API token ile yapılan başarılı semantic arama sorgusu | 5 |
 | Oturum açılarak yönetim panelinden yapılan istek | 0 |
-| Edge cache'ten dönen yanıt | 0 |
+| Edge cache'ten dönen API yanıtı | 1 |
+| Medya alan adından sunulan dosya veya görsel | 0 |
 
 Kota dolduğunda API trafiği durur; yönetim paneli kullanılmaya devam eder.
 

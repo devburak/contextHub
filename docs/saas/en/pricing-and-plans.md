@@ -44,7 +44,8 @@ separate site allowance.
 | Standard API request made with an API token or anonymously | 1 |
 | Successful semantic search query made with an API token | 5 |
 | Signed-in request from the admin panel | 0 |
-| Response served from the edge cache | 0 |
+| API response served from the edge cache | 1 |
+| File or image served from the media domain | 0 |
 
 When the quota is exhausted, API traffic stops; the admin panel remains available.
 

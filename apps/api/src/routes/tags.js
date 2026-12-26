@@ -4,6 +4,7 @@ const {
   requireAuthor,
 } = require('../middleware/auth')
 const tagService = require('../services/tagService')
+const { allowEdgeCache } = require('../lib/edgeCache')
 
 async function tagRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
@@ -46,6 +47,7 @@ async function tagRoutes(fastify) {
         ids,
       })
 
+      allowEdgeCache(request, reply)
       return reply.send(result)
     } catch (error) {
       request.log.error({ err: error }, 'Failed to list tags')

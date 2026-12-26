@@ -1,5 +1,6 @@
 const { Tenant, TenantSettings } = require('@contexthub/common');
 const { tenantContext, authenticate } = require('../middleware/auth');
+const { allowEdgeCache } = require('../lib/edgeCache');
 
 /**
  * Tenant Info Route
@@ -117,6 +118,7 @@ async function tenantInfoRoutes(fastify) {
         response.metadata = settings.metadata;
       }
 
+      allowEdgeCache(request, reply);
       return reply.send(response);
 
     } catch (error) {
