@@ -3,6 +3,8 @@ const { encryptSecret, decryptSecret, isEncrypted } = require('../utils/secretUt
 const edgeGatewaySyncService = require('./edgeGatewaySyncService');
 const edgeCachePurgeService = require('./edgeCachePurgeService');
 const { invalidateTenantOriginPolicyCache } = require('./tenantOriginPolicy');
+const { emitDomainEvent } = require('../lib/domainEvents');
+const { IMAGE_FIELDS, applyBranding, serializeBranding } = require('./brandProfile');
 
 const DEFAULT_SETTINGS = Object.freeze({
   smtp: {
@@ -20,13 +22,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     url: '',
     hasSecret: false
   },
-  branding: {
-    siteName: '',
-    logoUrl: '',
-    primaryColor: '',
-    secondaryColor: '',
-    description: ''
-  },
+  branding: serializeBranding(null),
   limits: {
     entries: null,
     media: null,
@@ -50,6 +46,8 @@ function normalizeAllowedOrigins(value) {
     .map((item) => String(item || '').trim())
     .filter(Boolean)));
 }
+
+const SECTIONS = Object.keys(DEFAULT_SETTINGS);
 
 class TenantSettingsService {
   async getSettings(tenantId) {
@@ -92,11 +90,12 @@ class TenantSettingsService {
     };
   }
 
-  async upsertSettings(tenantId, payload = {}) {
+  async upsertSettings(tenantId, payload = {}, { userId = null } = {}) {
     const doc = await TenantSettings.findOne({ tenantId })
       .select('+smtp.password +webhook.secret');
 
     const target = doc || new TenantSettings({ tenantId });
+    const before = this.#serialize(tenantId, target.toObject({ depopulate: true }));
 
     if (payload.smtp) {
       target.smtp = target.smtp || {};
@@ -150,22 +149,7 @@ class TenantSettingsService {
     }
 
     if (payload.branding) {
-      target.branding = target.branding || {};
-      if (payload.branding.siteName !== undefined) {
-        target.branding.siteName = this.#emptyToUndefined(payload.branding.siteName);
-      }
-      if (payload.branding.logoUrl !== undefined) {
-        target.branding.logoUrl = this.#emptyToUndefined(payload.branding.logoUrl);
-      }
-      if (payload.branding.primaryColor !== undefined) {
-        target.branding.primaryColor = this.#emptyToUndefined(payload.branding.primaryColor);
-      }
-      if (payload.branding.secondaryColor !== undefined) {
-        target.branding.secondaryColor = this.#emptyToUndefined(payload.branding.secondaryColor);
-      }
-      if (payload.branding.description !== undefined) {
-        target.branding.description = this.#emptyToUndefined(payload.branding.description);
-      }
+      await applyBranding(target, payload.branding, tenantId);
     }
 
     if (payload.limits) {
@@ -231,7 +215,44 @@ class TenantSettingsService {
     edgeCachePurgeService.purgeTenantCache(tenantId).catch((error) => {
       console.error('[TenantSettings] Edge cache purge failed:', error.message);
     });
-    return this.#serialize(tenantId, saved.toObject({ depopulate: true }));
+    const settings = this.#serialize(tenantId, saved.toObject({ depopulate: true }));
+    const changed = SECTIONS.filter((name) => JSON.stringify(settings[name]) !== JSON.stringify(before[name]));
+    if (changed.length) {
+      await this.#emitUpdated(tenantId, { changed, updatedAt: saved.updatedAt, userId });
+    }
+    return settings;
+  }
+
+  // Deleting a linked image, or editing its alt text, changes the brand as well.
+  async notifyBrandMediaChanged(tenantId, mediaIds) {
+    const linked = await TenantSettings.exists({
+      tenantId,
+      $or: IMAGE_FIELDS.map((name) => ({ [`branding.images.${name}`]: { $in: mediaIds } }))
+    });
+    if (linked) {
+      await this.#emitUpdated(tenantId, { changed: ['branding'], updatedAt: new Date() });
+    }
+  }
+
+  // Names the changed sections only. Settings hold credentials, so their values
+  // stay out of the event and receivers read what they need from the API.
+  async #emitUpdated(tenantId, { changed, updatedAt, userId }) {
+    try {
+      const eventId = await emitDomainEvent(tenantId, 'tenantSettings.updated', {
+        changed,
+        updatedAt: updatedAt.toISOString()
+      }, {
+        triggeredBy: userId ? 'user' : 'system',
+        source: 'tenant-settings',
+        ...(userId ? { userId: String(userId) } : {})
+      });
+      if (eventId) {
+        // Loaded here because webhook alerts are mailed with the settings read above.
+        require('../lib/webhookTrigger').triggerWebhooksForTenant(tenantId);
+      }
+    } catch (error) {
+      console.error('[TenantSettings] Failed to emit domain event:', error.message);
+    }
   }
 
   #serialize(tenantId, doc) {
@@ -272,14 +293,7 @@ class TenantSettingsService {
     }
 
     if (doc.branding) {
-      result.branding = {
-        ...base.branding,
-        siteName: doc.branding.siteName ?? base.branding.siteName,
-        logoUrl: doc.branding.logoUrl ?? base.branding.logoUrl,
-        primaryColor: doc.branding.primaryColor ?? base.branding.primaryColor,
-        secondaryColor: doc.branding.secondaryColor ?? base.branding.secondaryColor,
-        description: doc.branding.description ?? base.branding.description
-      };
+      result.branding = serializeBranding(doc.branding);
     }
 
     if (doc.limits) {

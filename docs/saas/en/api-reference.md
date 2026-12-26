@@ -35,7 +35,7 @@ See [Authentication and tenancy](./authentication.md) for the complete boundary.
 | Roles | `GET /api/roles`, `PUT /api/users/:id/role` | Tenant-scoped system and custom role management |
 | Activity | `GET /api/activities`, `GET /api/dashboard/api-stats` | Security activity and operational dashboard data |
 | Extensions | Versioned Plugin API | Trusted routes, event consumers, settings, entitlements, and admin contributions |
-| Tenant | `GET /api/tenant/info` | Tenant identity, branding, and integration metadata |
+| Tenant | `GET /api/tenant/info`, `GET /api/tenant/brand-voice` | Tenant identity, [brand profile](./brand-profile.md), and integration metadata; writing guidance |
 | Usage | `GET /api/tenants/current/limits` | Plan limits and current tenant usage |
 
 The interactive contract is the authority for the complete route and schema list. These guides explain how to use those contracts safely.

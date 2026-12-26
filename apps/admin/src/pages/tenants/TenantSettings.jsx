@@ -34,13 +34,6 @@ const EMPTY_STATE = {
     hasSecret: false,
     secret: ''
   },
-  branding: {
-    siteName: '',
-    logoUrl: '',
-    primaryColor: '',
-    secondaryColor: '',
-    description: ''
-  },
   limits: {
     entries: '',
     media: '',
@@ -172,14 +165,6 @@ const mergeWithDefaults = (settings) => {
       hasSecret: Boolean(settings.webhook?.hasSecret),
       secret: ''
     },
-    branding: {
-      ...EMPTY_STATE.branding,
-      siteName: settings.branding?.siteName ?? EMPTY_STATE.branding.siteName,
-      logoUrl: settings.branding?.logoUrl ?? EMPTY_STATE.branding.logoUrl,
-      primaryColor: settings.branding?.primaryColor ?? EMPTY_STATE.branding.primaryColor,
-      secondaryColor: settings.branding?.secondaryColor ?? EMPTY_STATE.branding.secondaryColor,
-      description: settings.branding?.description ?? EMPTY_STATE.branding.description
-    },
     limits: {
       entries: toStringValue(settings.limits?.entries),
       media: toStringValue(settings.limits?.media),
@@ -225,13 +210,6 @@ const buildPayload = (state, secretFlags, secretEditState, metadataText) => {
     webhook: {
       enabled: state.webhook.enabled,
       url: state.webhook.url?.trim() ?? ''
-    },
-    branding: {
-      siteName: state.branding.siteName?.trim() ?? '',
-      logoUrl: state.branding.logoUrl?.trim() ?? '',
-      primaryColor: state.branding.primaryColor?.trim() ?? '',
-      secondaryColor: state.branding.secondaryColor?.trim() ?? '',
-      description: state.branding.description?.trim() ?? ''
     },
     limits: {
       entries: sanitizeNumberInput(state.limits.entries),
@@ -1052,65 +1030,6 @@ export default function TenantSettings() {
                   )}
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white border border-gray-200 rounded-xl shadow-sm">
-          <div className="border-b border-gray-200 px-6 py-4">
-            <h2 className="text-lg font-semibold text-gray-900">{t('tenantSettings.branding_title')}</h2>
-            <p className="text-sm text-gray-500">{t('tenantSettings.branding_desc')}</p>
-          </div>
-          <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.site_name_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.siteName}
-                onChange={handleInputChange('branding', 'siteName')}
-                placeholder={t('tenantSettings.site_name_placeholder')}
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.logo_url_label')}</label>
-              <input
-                type="url"
-                value={formState.branding.logoUrl}
-                onChange={handleInputChange('branding', 'logoUrl')}
-                placeholder="https://cdn.domain.com/logo.png"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.primary_color_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.primaryColor}
-                onChange={handleInputChange('branding', 'primaryColor')}
-                placeholder="#1D4ED8"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.secondary_color_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.secondaryColor}
-                onChange={handleInputChange('branding', 'secondaryColor')}
-                placeholder="#9333EA"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.short_description_label')}</label>
-              <textarea
-                rows="3"
-                value={formState.branding.description}
-                onChange={handleInputChange('branding', 'description')}
-                placeholder={t('tenantSettings.short_description_placeholder')}
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
             </div>
           </div>
         </section>

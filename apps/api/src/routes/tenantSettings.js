@@ -1,8 +1,62 @@
 const tenantSettingsService = require('../services/tenantSettingsService');
 const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
 const { rbac } = require('@contexthub/common');
+const { IMAGE_FIELDS, BrandProfileError, resolveBrandImages } = require('../services/brandProfile');
 
 const { PERMISSIONS } = rbac;
+
+const nullableString = { type: 'string', nullable: true };
+const brandImageSchema = {
+  type: 'object',
+  nullable: true,
+  properties: {
+    url: { type: 'string' },
+    alt: nullableString,
+    width: { type: 'number', nullable: true },
+    height: { type: 'number', nullable: true },
+    mimeType: { type: 'string' }
+  }
+};
+const nullableStrings = (names) => Object.fromEntries(names.map((name) => [name, nullableString]));
+
+// Reading and writing share one shape, so a client can send back what it read.
+const brandingSchema = {
+  type: 'object',
+  properties: {
+    ...nullableStrings([
+      'siteName', 'tagline', 'description', 'longDescription', 'logoUrl', 'primaryColor', 'secondaryColor',
+      'accentColor', 'headingFont', 'bodyFont', 'voice'
+    ]),
+    images: {
+      type: 'object',
+      description: 'Media library ids',
+      properties: nullableStrings(IMAGE_FIELDS),
+      additionalProperties: false
+    },
+    organization: {
+      type: 'object',
+      properties: {
+        ...nullableStrings(['legalName', 'email', 'phone', 'website']),
+        address: {
+          type: 'object',
+          properties: nullableStrings(['street', 'city', 'region', 'postalCode', 'country']),
+          additionalProperties: false
+        }
+      },
+      additionalProperties: false
+    },
+    socialLinks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['platform', 'url'],
+        properties: { platform: { type: 'string' }, url: { type: 'string' } },
+        additionalProperties: false
+      }
+    }
+  },
+  additionalProperties: false
+};
 
 async function tenantSettingsRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
@@ -36,16 +90,11 @@ async function tenantSettingsRoutes(fastify) {
         },
         additionalProperties: false
       },
-      branding: {
+      branding: brandingSchema,
+      brandImages: {
         type: 'object',
-        properties: {
-          siteName: { type: 'string' },
-          logoUrl: { type: 'string' },
-          primaryColor: { type: 'string' },
-          secondaryColor: { type: 'string' },
-          description: { type: 'string' }
-        },
-        additionalProperties: false
+        description: 'The linked images. Read only; null when the image no longer exists.',
+        properties: Object.fromEntries(IMAGE_FIELDS.map((name) => [name, brandImageSchema]))
       },
       limits: {
         type: 'object',
@@ -112,17 +161,7 @@ async function tenantSettingsRoutes(fastify) {
         },
         additionalProperties: false
       },
-      branding: {
-        type: 'object',
-        properties: {
-          siteName: { type: 'string', nullable: true },
-          logoUrl: { type: 'string', nullable: true },
-          primaryColor: { type: 'string', nullable: true },
-          secondaryColor: { type: 'string', nullable: true },
-          description: { type: 'string', nullable: true }
-        },
-        additionalProperties: false
-      },
+      branding: brandingSchema,
       limits: {
         type: 'object',
         properties: {
@@ -162,6 +201,10 @@ async function tenantSettingsRoutes(fastify) {
     additionalProperties: false
   };
 
+  const withBrandImages = async (settings) => ({
+    ...settings, brandImages: await resolveBrandImages(settings.tenantId, settings.branding)
+  });
+
   fastify.get('/tenant-settings', {
     preHandler: [tenantContext, authenticate, requirePermission([PERMISSIONS.TENANTS_VIEW, PERMISSIONS.TENANTS_MANAGE], { mode: 'any' })],
     schema: {
@@ -176,7 +219,7 @@ async function tenantSettingsRoutes(fastify) {
     }
   }, async function getTenantSettings(request) {
     const settings = await tenantSettingsService.getSettings(request.tenantId);
-    return { settings };
+    return { settings: await withBrandImages(settings) };
   });
 
   fastify.put('/tenant-settings', {
@@ -192,10 +235,19 @@ async function tenantSettingsRoutes(fastify) {
         }
       }
     }
-  }, async function updateTenantSettings(request) {
-    const settings = await tenantSettingsService.upsertSettings(request.tenantId, request.body);
-    return { settings };
+  }, async function updateTenantSettings(request, reply) {
+    try {
+      const settings = await tenantSettingsService.upsertSettings(request.tenantId, request.body, { userId: request.user?._id });
+      return { settings: await withBrandImages(settings) };
+    } catch (error) {
+      if (!(error instanceof BrandProfileError)) throw error;
+      return reply.code(400).send({
+        error: 'InvalidBranding', field: error.field, reason: error.reason, message: error.message
+      });
+    }
   });
 }
+
+tenantSettingsRoutes.schemas = { brandingSchema, brandImageSchema };
 
 module.exports = tenantSettingsRoutes;

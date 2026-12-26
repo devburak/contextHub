@@ -1,6 +1,11 @@
 const { Tenant, TenantSettings } = require('@contexthub/common');
 const { tenantContext, authenticate } = require('../middleware/auth');
 const { allowEdgeCache } = require('../lib/edgeCache');
+const { getPublicBranding, IMAGE_FIELDS } = require('../services/brandProfile');
+const { brandingSchema, brandImageSchema } = require('./tenantSettings').schemas;
+
+const publicBrandFields = { ...brandingSchema.properties };
+delete publicBrandFields.voice;
 
 /**
  * Tenant Info Route
@@ -40,15 +45,15 @@ async function tenantInfoRoutes(fastify) {
               type: 'object',
               nullable: true,
               properties: {
+                ...publicBrandFields,
                 name: { type: 'string', nullable: true },
-                siteName: { type: 'string', nullable: true },
-                description: { type: 'string', nullable: true },
                 logo: { type: 'string', nullable: true },
-                logoUrl: { type: 'string', nullable: true },
                 favicon: { type: 'string', nullable: true },
                 faviconUrl: { type: 'string', nullable: true },
-                primaryColor: { type: 'string', nullable: true },
-                secondaryColor: { type: 'string', nullable: true }
+                images: {
+                  type: 'object',
+                  properties: Object.fromEntries(IMAGE_FIELDS.map((name) => [name, brandImageSchema]))
+                }
               }
             },
             metadata: {
@@ -97,17 +102,7 @@ async function tenantInfoRoutes(fastify) {
 
       // Add branding if exists
       if (settings?.branding) {
-        response.branding = {
-          name: settings.branding.name || tenant.name,
-          logo: settings.branding.logo || null,
-          logoUrl: settings.branding.logoUrl || null,
-          favicon: settings.branding.favicon || null,
-          faviconUrl: settings.branding.faviconUrl || null,
-          primaryColor: settings.branding.primaryColor || null,
-          secondaryColor: settings.branding.secondaryColor || null,
-          description: settings.branding.description || null,
-          siteName: settings.branding.siteName || null
-        };
+        response.branding = await getPublicBranding(tenant, settings.branding);
       }
 
       // Add metadata if exists (convert Map to Object)
@@ -128,6 +123,26 @@ async function tenantInfoRoutes(fastify) {
         message: 'Failed to get tenant information'
       });
     }
+  });
+
+  /**
+   * GET /tenant/brand-voice
+   * Writing guidance for people and AI writers. Kept out of /tenant/info because
+   * sites pass that answer on to visitors, and never offered to shared caches.
+   */
+  fastify.get('/tenant/brand-voice', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['tenant'],
+      description: 'Get the notes on how texts for this brand should sound',
+      security: [{ bearerAuth: [] }, { apiToken: [] }],
+      response: {
+        200: { type: 'object', properties: { voice: { type: 'string', nullable: true } } }
+      }
+    }
+  }, async (request) => {
+    const settings = await TenantSettings.findOne({ tenantId: request.tenantId }).select('branding.voice').lean();
+    return { voice: settings?.branding?.voice || null };
   });
 }
 

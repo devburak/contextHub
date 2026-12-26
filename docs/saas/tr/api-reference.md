@@ -35,7 +35,7 @@ Tam sınır için [Kimlik doğrulama ve tenant yapısı](./authentication.md) sa
 | Roller | `GET /api/roles`, `PUT /api/users/:id/role` | Tenant-scoped sistem ve custom rol yönetimi |
 | Activity | `GET /api/activities`, `GET /api/dashboard/api-stats` | Security activity ve operasyon dashboard verisi |
 | Extensions | Versioned Plugin API | Güvenilir route, event consumer, settings, entitlement ve admin katkıları |
-| Tenant | `GET /api/tenant/info` | Tenant kimliği, branding ve entegrasyon metadata'sı |
+| Tenant | `GET /api/tenant/info`, `GET /api/tenant/brand-voice` | Tenant kimliği, [marka profili](./brand-profile.md) ve entegrasyon metadata'sı; yazım yönergesi |
 | Usage | `GET /api/tenants/current/limits` | Plan limitleri ve güncel tenant kullanımı |
 
 Tam route ve şema listesinin otoritesi interaktif sözleşmedir. Bu rehberler, sözleşmelerin güvenli kullanımını açıklar.

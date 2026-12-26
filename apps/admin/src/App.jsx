@@ -17,6 +17,7 @@ import Tenants from './pages/tenants/Tenants.jsx'
 import CreateTenant from './pages/tenants/CreateTenant.jsx'
 import TenantMediaDomain from './pages/tenants/TenantMediaDomain.jsx'
 import TenantAiAccess from './pages/tenants/TenantAiAccess.jsx'
+import TenantBrand from './pages/tenants/TenantBrand.jsx'
 import TenantSettings from './pages/tenants/TenantSettings.jsx'
 import TenantWebhooks from './pages/tenants/TenantWebhooks.jsx'
 import AcceptTransfer from './pages/tenants/AcceptTransfer.jsx'
@@ -401,6 +402,7 @@ function App() {
               <Route path="/kategoriler/*" element={<Navigate to="/categories" replace />} />
               <Route path="/varliklar" element={<Tenants />} />
               <Route path="/varliklar/yeni" element={<CreateTenant />} />
+              <Route path="/varliklar/marka" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantBrand /></PermissionRoute>} />
               <Route path="/varliklar/medya" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantMediaDomain /></PermissionRoute>} />
               <Route path="/varliklar/ai-erisimi" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantAiAccess /></PermissionRoute>} />
               <Route path="/varliklar/ayarlar" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantSettings /></PermissionRoute>} />

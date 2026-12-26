@@ -95,6 +95,17 @@ Placement create, update, archive, duplicate, experience changes, and delete act
 
 Consumers that render custom UI should refresh their local placement definition from `endpoints.details` and continue using the decision endpoint for targeting, frequency, and A/B selection.
 
+## Tenant Settings Event Payload
+
+Saving tenant settings emits `tenantSettings.updated` when a value changed. Deleting an image linked to the brand profile, or editing its alt text, emits it too. The payload names the changed sections and never carries their values, because settings hold credentials.
+
+```json
+{
+  "changed": ["branding", "metadata"],
+  "updatedAt": "2026-12-26T12:00:00.000Z"
+}
+```
+
 ## Admin Visibility
 
 Admin users can inspect webhook/cache health for placement changes from the Placement Workbench. The UI reads:

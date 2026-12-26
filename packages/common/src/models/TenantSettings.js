@@ -18,12 +18,38 @@ const webhookSchema = new Schema({
   secret: { type: String, select: false }
 }, { _id: false, minimize: false });
 
+const text = { type: String, trim: true };
+const mediaLink = { type: Schema.Types.ObjectId, ref: 'Media' };
+
 const brandingSchema = new Schema({
-  siteName: { type: String, trim: true },
-  logoUrl: { type: String, trim: true },
-  primaryColor: { type: String, trim: true },
-  secondaryColor: { type: String, trim: true },
-  description: { type: String, trim: true }
+  siteName: text,
+  tagline: text,
+  description: text,
+  longDescription: text,
+  // An address typed by hand; images.logo comes first when both are set.
+  logoUrl: text,
+  images: {
+    logo: mediaLink,
+    logoDark: mediaLink,
+    icon: mediaLink,
+    favicon: mediaLink,
+    shareImage: mediaLink
+  },
+  primaryColor: text,
+  secondaryColor: text,
+  accentColor: text,
+  headingFont: text,
+  bodyFont: text,
+  organization: {
+    legalName: text,
+    email: text,
+    phone: text,
+    website: text,
+    address: { street: text, city: text, region: text, postalCode: text, country: text }
+  },
+  socialLinks: { type: [new Schema({ platform: text, url: text }, { _id: false })], default: undefined },
+  // How texts for this brand should sound. Read by people and AI writers.
+  voice: text
 }, { _id: false, minimize: false });
 
 const limitsSchema = new Schema({
