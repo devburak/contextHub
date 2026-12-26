@@ -33,7 +33,7 @@ DELETE /api/roles/:id
 PUT    /api/users/:id/role
 ```
 
-Custom role key'leri sistem rol key'lerinin yerini alamaz. Bir membership'e atanmış custom rol silinemez. Owner rolünü yalnız mevcut owner verebilir; owner güvenlik kontrolleri tenant'ın son owner'ının kaldırılmasını engeller.
+Custom role key'leri sistem rol key'lerinin yerini alamaz. Bir membership'e atanmış custom rol silinemez. Kimse kendisinde olmayan bir izni rol, atama veya davetle başkasına veremez. Owner rolünü yalnız mevcut owner verebilir; owner güvenlik kontrolleri tenant'ın son owner'ının kaldırılmasını engeller.
 
 ## Ajans modeli
 
