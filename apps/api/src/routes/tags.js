@@ -5,11 +5,13 @@ const {
 } = require('../middleware/auth')
 const tagService = require('../services/tagService')
 const { allowEdgeCache } = require('../lib/edgeCache')
+const { PUBLISHED_READ } = require('../lib/tokenUses')
 
 async function tagRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
 
   fastify.get('/tags', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {

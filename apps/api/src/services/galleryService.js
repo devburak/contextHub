@@ -107,8 +107,10 @@ async function attachMediaData(gallery) {
 }
 
 class GalleryService {
-  async listGalleries({ tenantId, search, contentId, page = 1, limit = 20 }) {
+  async listGalleries({ tenantId, search, contentId, status, page = 1, limit = 20 }) {
     const query = { tenantId };
+
+    if (status) query.status = status;
 
     if (search) {
       query.title = { $regex: search.trim(), $options: 'i' };

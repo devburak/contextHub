@@ -12,6 +12,7 @@ const {
 const { logSecurityEvent } = require('../services/auditService');
 const { isAccountBillingEnabled } = require('../lib/billingConfig');
 const { sendPublishPermissionRequired } = require('../lib/publishPermission');
+const { allowsUse, isLimitedToken, pluginPermissions } = require('../lib/tokenUses');
 
 const {
   getRoleLevel,
@@ -212,8 +213,17 @@ async function authenticateApiToken(request, reply) {
     request.userRole = tokenRole;
     request.roleLevel = getRoleLevel(tokenRole);
 
+    const limited = isLimitedToken(apiToken);
+    if (!allowsUse(apiToken, request.routeOptions?.config?.tokenUse)) {
+      return reply.code(403).send({
+        error: 'InsufficientPermissions',
+        message: 'API token is not meant for this action'
+      });
+    }
+
+    // The route has agreed to the use of a limited token, so its method does not matter.
     const scopeSet = new Set(effectiveScopes);
-    if (!scopeAllowsMethod(request.method, scopeSet)) {
+    if (!limited && !scopeAllowsMethod(request.method, scopeSet)) {
       return reply.code(403).send({
         error: 'InsufficientPermissions',
         message: 'API token scope does not allow this action'
@@ -221,7 +231,7 @@ async function authenticateApiToken(request, reply) {
     }
 
     request.draftsOnly = apiToken.canPublish === false;
-    if (request.draftsOnly && !SAFE_METHODS.has(request.method)
+    if (request.draftsOnly && !limited && !SAFE_METHODS.has(request.method)
       && !request.routeOptions?.config?.allowsDraftWrites) {
       return sendPublishPermissionRequired(reply);
     }
@@ -234,7 +244,10 @@ async function authenticateApiToken(request, reply) {
       ...(Array.isArray(apiToken.permissions) ? apiToken.permissions : []),
     ]);
     const scopedPermissions = filterPermissionsByScopes(expandedPermissions, effectiveScopes);
-    const normalizedPermissions = expandPermissions(scopedPermissions);
+    const normalizedPermissions = expandPermissions([
+      ...scopedPermissions,
+      ...(limited ? pluginPermissions(apiToken.uses) : []),
+    ]);
     request.userPermissions = normalizedPermissions;
     request.userPermissionSet = new Set(normalizedPermissions);
 

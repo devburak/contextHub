@@ -216,8 +216,9 @@ function createExtensionApi(options) {
   if (manifest.capabilities.includes('tenant.api-tokens.issue')) {
     extension.apiTokens = options.apiTokens || createExtensionApiTokenFacade();
   }
-  // Only the API process serves sessions.
+  // Only the API process serves sessions and what depends on them.
   if (options.sessions) extension.sessions = options.sessions;
+  if (options.siteTokens) extension.siteTokens = options.siteTokens;
   if (secretsApi) {
     extension.secrets = secretsApi;
     extension.googleOAuth = Object.freeze(require('../services/googleOAuth'));

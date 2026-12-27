@@ -6,6 +6,7 @@ const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
 const { extractTrustedClientIp } = require('../services/clientIp');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
+const { SUBMIT_FORMS, allowsUse, isLimitedToken } = require('../lib/tokenUses');
 
 /**
  * Rate limiting configuration for form submissions
@@ -378,7 +379,7 @@ async function validateApiKey(request, reply) {
     : ['read'];
 
   // Check if token has write scope
-  if (!scopes.includes('write')) {
+  if (isLimitedToken(apiToken) ? !allowsUse(apiToken, SUBMIT_FORMS) : !scopes.includes('write')) {
     return reply.code(403).send({
       error: 'InsufficientPermissions',
       message: 'API key does not have write permission'

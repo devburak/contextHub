@@ -22,6 +22,17 @@ const apiTokenSchema = new Schema({
   // false: the token may prepare drafts but not change what visitors see.
   // Tokens created before this field exists keep publishing.
   canPublish: { type: Boolean, default: true },
+  // Set: the token reaches only the routes that name one of these uses, and reads
+  // published items only. Missing: a general token, limited by role and scopes.
+  uses: { type: [{ type: String }], default: undefined },
+  // Set for a token that a plugin looks after. People do not see or change it.
+  managedBy: {
+    type: new Schema({
+      plugin: { type: String, required: true },
+      reference: { type: String, required: true }
+    }, { _id: false }),
+    default: undefined
+  },
   expiresAt: { type: Date },
   lastUsedAt: { type: Date },
   lastAuditAt: { type: Date },
