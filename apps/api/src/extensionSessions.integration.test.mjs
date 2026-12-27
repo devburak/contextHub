@@ -238,6 +238,34 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       expect((await get(token, '/plugins/studio/closed', { method: 'POST' })).statusCode).toBe(403);
     });
 
+    it('limits forms by the visitor that a website names, and believes no other token', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session, uses: ['forms:submit'] })).result;
+      const other = await require('./services/apiTokenService').createApiToken({
+        tenantId: tenants[0]._id, userId: (await common.User.findOne())._id, name: 'Other', role: 'editor', scopes: ['read', 'write'],
+      });
+      const makeForm = (slug) => common.FormDefinition.create({
+        tenantId: tenants[0]._id, title: { en: slug }, slug, status: 'published', createdBy: other.apiToken.createdBy,
+        fields: [{ id: 'name', type: 'text', name: 'name', label: { en: 'Name' }, order: 0 }],
+      });
+      const submit = async (form, key, visitor, name) => (await get(key, `/public/forms/${form._id}/submit`, {
+        method: 'POST', payload: { data: { name } }, headers: { authorization: `Bearer ${key}`, ...(visitor ? { 'x-visitor-ip': visitor } : {}) },
+      })).statusCode;
+
+      const siteForm = await makeForm('site');
+      expect(await submit(siteForm, token, '203.0.113.1', 'a')).toBe(201);
+      expect(await submit(siteForm, token, '203.0.113.1', 'b')).toBe(429);
+      expect(await submit(siteForm, token, '2001:db8::2', 'c')).toBe(201);
+      expect((await common.FormResponse.find().select('+ipRaw').sort({ _id: 1 }).lean()).map(({ ipRaw }) => ipRaw)).toEqual(['203.0.113.1', '2001:db8::2']);
+      // Without a usable address all share the one of the server.
+      expect(await submit(siteForm, token, 'not-an-address', 'd')).toBe(201);
+      expect(await submit(siteForm, token, undefined, 'e')).toBe(429);
+
+      const otherForm = await makeForm('other');
+      expect(await submit(otherForm, other.token, '203.0.113.1', 'a')).toBe(201);
+      expect(await submit(otherForm, other.token, '203.0.113.2', 'b')).toBe(429);
+    });
+
     it('sends forms and uses a plugin only while it has that use', async () => {
       const { reference: session } = await open(await signIn('owner'));
       const { token } = (await site('issue', { session })).result;

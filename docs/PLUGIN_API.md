@@ -233,6 +233,9 @@ const { revoked } = await context.siteTokens.revoke({ tenantId, reference })
 - Token her zaman yayindaki icerigi, kategori, etiket, galeri ve marka bilgisini okur.
   `uses` bunu genisletir: `forms:submit` form gonderir, bir plugin izni ise o izni isteyen
   route'u acar. Kisi kendisinde olmayan bir plugin iznini veremez.
+- Site sunucusu form gonderirken ziyaretcinin adresini `X-Visitor-IP`, tarayici bilgisini
+  `User-Agent` ve `Accept-Language` ile iletir. Gonderim sinirlari boylece ziyaretci basina
+  isler. `X-Visitor-IP` baska token'larda dikkate alinmaz.
 - Hatalarin `code` alani `EXTENSION_SITE_TOKEN_` ile baslar: `INVALID`, `FORBIDDEN`,
   `USE_NOT_HELD`, `NOT_FOUND`, `USE_UNAVAILABLE`.
 

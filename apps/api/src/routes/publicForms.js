@@ -4,7 +4,7 @@ const { checkRequestLimit } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
-const { extractTrustedClientIp } = require('../services/clientIp');
+const { extractTrustedClientIp, normalizeIp } = require('../services/clientIp');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
 const { SUBMIT_FORMS, allowsUse, isLimitedToken } = require('../lib/tokenUses');
 
@@ -327,6 +327,16 @@ async function enforceRateLimit(tenantId, identifier = 'anonymous') {
   }
 
   bucket.count += 1;
+}
+
+/**
+ * The server of a website sends the forms of all its visitors from one address, so it
+ * names the visitor. Anybody else could name any address to get around the limits, so
+ * only a token that was issued to a website is believed.
+ */
+function submitterIp(request) {
+  const visitorIp = isLimitedToken(request.apiToken) ? normalizeIp(request.headers['x-visitor-ip']) : null;
+  return visitorIp || extractTrustedClientIp(request);
 }
 
 /**
@@ -662,7 +672,7 @@ async function publicFormRoutes(fastify) {
       if (reply.sent) return reply;
 
       // Extract client identification signals
-      const ip = extractTrustedClientIp(request);
+      const ip = submitterIp(request);
       const userAgent = request.headers['user-agent'] || '';
       const acceptLanguage = request.headers['accept-language'] || '';
 
