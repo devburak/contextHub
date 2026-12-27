@@ -11,7 +11,8 @@ const {
   EXTENSION_API_REVISION,
   EXTENSION_API_VERSION
 } = require('./extensionContract');
-const { createExtensionSessionFacade } = require('./extensionSessionFacade');
+const { createExtensionSessionFacade, createSessionResolver } = require('./extensionSessionFacade');
+const { createExtensionSiteTokenFacade } = require('./extensionSiteTokenFacade');
 const { createExtensionRegistry } = require('./extensionRegistry');
 const roleService = require('../services/roleService');
 const { rbac } = require('@contexthub/common');
@@ -26,6 +27,7 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.settings.enumerate',
   'tenant.secrets.manage',
   'tenant.api-tokens.issue',
+  'tenant.site-tokens.manage',
   'user.sessions.read'
 ]);
 
@@ -202,6 +204,9 @@ function validatePluginManifest(raw, options = {}) {
     (capability) => !SUPPORTED_CAPABILITIES.includes(capability)
   );
   if (unknownCapability) fail(`unsupported plugin capability: ${unknownCapability}`);
+  if (capabilities.includes('tenant.site-tokens.manage') && !capabilities.includes('user.sessions.read')) {
+    fail('tenant.site-tokens.manage requires user.sessions.read');
+  }
   const consumesDomainEvents = uniqueStrings(
     raw.consumesDomainEvents || [],
     'consumesDomainEvents'
@@ -387,11 +392,7 @@ async function bootstrapExtensions(options = {}) {
             eventRegistry: options.eventRegistry,
             sources: sourceFacade,
             logger: scopedApp.log,
-            sessions: plugin.manifest.capabilities.includes('user.sessions.read')
-              ? createExtensionSessionFacade(plugin.manifest, {
-                signingKey: scopedApp.deriveKey(`extension-session:v1:${plugin.manifest.name}`)
-              })
-              : undefined
+            ...sessionFacades(plugin.manifest, scopedApp)
           });
           await hook(scopedApp, context);
         },
@@ -409,6 +410,19 @@ async function bootstrapExtensions(options = {}) {
   }
 
   return Object.freeze({ registry, plugins: Object.freeze(plugins) });
+}
+
+function sessionFacades(manifest, app) {
+  if (!manifest.capabilities.includes('user.sessions.read')) return {};
+  const resolver = createSessionResolver({
+    signingKey: app.deriveKey(`extension-session:v1:${manifest.name}`)
+  });
+  return {
+    sessions: createExtensionSessionFacade(manifest, { resolver }),
+    ...(manifest.capabilities.includes('tenant.site-tokens.manage')
+      ? { siteTokens: createExtensionSiteTokenFacade(manifest, { resolver }) }
+      : {})
+  };
 }
 
 module.exports = {

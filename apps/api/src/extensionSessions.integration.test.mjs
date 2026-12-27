@@ -91,7 +91,7 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
     expect(session.tenants).toHaveLength(2);
     expect(session.tenants).toEqual(expect.arrayContaining([
       { id: String(tenants[0]._id), name: 'alpha', slug: 'alpha', plan: { slug: 'free', name: 'Free' }, permissions: ['studio.view'], writable: true },
-      { id: String(tenants[1]._id), name: 'beta', slug: 'beta', plan: { slug: 'free', name: 'Free' }, permissions: ['studio.view', 'studio.publish'], writable: true },
+      { id: String(tenants[1]._id), name: 'beta', slug: 'beta', plan: { slug: 'free', name: 'Free' }, permissions: ['studio.view', 'studio.publish', 'studio.search'], writable: true },
     ]));
     expect((await read(reference, String(tenants[1]._id))).tenants.map(({ slug }) => slug)).toEqual(['beta']);
     expect((await read(reference, 'not-an-id')).tenants).toEqual([]);
@@ -157,7 +157,7 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
     expect(role('editor').permissions).toContain('studio.view');
     expect(body.extensionPermissions).toEqual([{
       plugin: 'studio', label: 'Studio',
-      permissions: [{ key: 'studio.view', label: 'View the studio' }, { key: 'studio.publish', label: 'Publish from the studio' }],
+      permissions: [{ key: 'studio.view', label: 'View the studio' }, { key: 'studio.publish', label: 'Publish from the studio' }, { key: 'studio.search', label: 'Search from the studio' }],
     }]);
 
     const designer = await signIn('viewer', 'viewer');
@@ -183,5 +183,143 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
 
     await common.Role.updateOne({ _id: custom._id }, { $push: { permissions: 'studio.view' } });
     expect((await assign('editor')).status).toBe(200);
+  });
+  describe('tokens of a website', () => {
+    const REFERENCE = 'site-1';
+    const site = async (action, body) => {
+      const response = await app.inject({ method: 'POST', url: `/api/plugins/studio/site-tokens/${action}`, payload: { tenantId: String(tenants[0]._id), reference: REFERENCE, name: 'Site', ...body } });
+      return response.json();
+    };
+    const get = (token, url, options = {}) => app.inject({ url: `/api${url}`, headers: { authorization: `Bearer ${token}` }, ...options });
+
+    async function items() {
+      const tenantId = tenants[0]._id;
+      const make = (Model, slug, status, extra = {}) => Model.create({ tenantId, title: slug, slug, status, version: 1, items: [], ...extra });
+      return {
+        live: await make(common.Content, 'live', 'published', { publishedAt: new Date() }),
+        draft: await make(common.Content, 'draft', 'draft'),
+        liveGallery: await make(common.Gallery, 'g-live', 'published'),
+        draftGallery: await make(common.Gallery, 'g-draft', 'draft'),
+      };
+    }
+
+    it('reads published items only, whatever is asked for', async () => {
+      const { live, draft, liveGallery, draftGallery } = await items();
+      const { reference: session } = await open(await signIn('admin'));
+      const { result } = await site('issue', { session });
+      expect(result).toEqual({ id: expect.any(String), token: expect.stringMatching(/^ctx_/), uses: ['published:read'] });
+      const { token } = result;
+
+      for (const url of ['/contents', '/contents?status=draft', '/contents?status=published,draft']) {
+        const response = await get(token, url);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().items.map(({ slug }) => slug)).toEqual(['live']);
+      }
+      const statuses = async (...urls) => Promise.all(urls.map(async (url) => (await get(token, url)).statusCode));
+      expect(await statuses(`/contents/${live._id}`, '/contents/slug/live', `/galleries/${liveGallery._id}`)).toEqual([200, 200, 200]);
+      expect(await statuses(`/contents/${draft._id}`, '/contents/slug/draft', '/contents/slug/draft?status=draft', `/galleries/${draftGallery._id}`)).toEqual([404, 404, 404, 404]);
+      expect((await get(token, '/galleries')).json().items.map(({ id }) => id)).toEqual([String(liveGallery._id)]);
+      expect(await statuses('/categories', '/tags', '/tenant/info', '/tenant/brand')).toEqual([200, 200, 200, 200]);
+    });
+
+    it('is closed to every route that has not opted in', async () => {
+      const { live } = await items();
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session, uses: ['forms:submit', 'studio.search'] })).result;
+      // Not even the highest role and scopes would open more.
+      await common.ApiToken.updateOne({ tenantId: tenants[0]._id }, { $set: { role: 'owner', scopes: ['read', 'write', 'delete'], canPublish: true } });
+      for (const url of ['/forms', `/users?tenantId=${tenants[0]._id}`, '/placements', '/media', '/menus', '/tenant/brand-voice', '/api-tokens', '/tenant-settings', `/contents/${live._id}/versions`]) {
+        expect([url, (await get(token, url)).statusCode]).toEqual([url, 403]);
+      }
+      const write = { payload: { title: 'x' } };
+      expect((await get(token, '/contents', { method: 'POST', ...write })).statusCode).toBe(403);
+      expect((await get(token, `/contents/${live._id}`, { method: 'PUT', ...write })).statusCode).toBe(403);
+      expect((await get(token, `/contents/${live._id}`, { method: 'DELETE' })).statusCode).toBe(403);
+      expect((await get(token, '/plugins/studio/closed', { method: 'POST' })).statusCode).toBe(403);
+    });
+
+    it('limits forms by the visitor that a website names, and believes no other token', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session, uses: ['forms:submit'] })).result;
+      const other = await require('./services/apiTokenService').createApiToken({
+        tenantId: tenants[0]._id, userId: (await common.User.findOne())._id, name: 'Other', role: 'editor', scopes: ['read', 'write'],
+      });
+      const makeForm = (slug) => common.FormDefinition.create({
+        tenantId: tenants[0]._id, title: { en: slug }, slug, status: 'published', createdBy: other.apiToken.createdBy,
+        fields: [{ id: 'name', type: 'text', name: 'name', label: { en: 'Name' }, order: 0 }],
+      });
+      const submit = async (form, key, visitor, name) => (await get(key, `/public/forms/${form._id}/submit`, {
+        method: 'POST', payload: { data: { name } }, headers: { authorization: `Bearer ${key}`, ...(visitor ? { 'x-visitor-ip': visitor } : {}) },
+      })).statusCode;
+
+      const siteForm = await makeForm('site');
+      expect(await submit(siteForm, token, '203.0.113.1', 'a')).toBe(201);
+      expect(await submit(siteForm, token, '203.0.113.1', 'b')).toBe(429);
+      expect(await submit(siteForm, token, '2001:db8::2', 'c')).toBe(201);
+      expect((await common.FormResponse.find().select('+ipRaw').sort({ _id: 1 }).lean()).map(({ ipRaw }) => ipRaw)).toEqual(['203.0.113.1', '2001:db8::2']);
+      // Without a usable address all share the one of the server.
+      expect(await submit(siteForm, token, 'not-an-address', 'd')).toBe(201);
+      expect(await submit(siteForm, token, undefined, 'e')).toBe(429);
+
+      const otherForm = await makeForm('other');
+      expect(await submit(otherForm, other.token, '203.0.113.1', 'a')).toBe(201);
+      expect(await submit(otherForm, other.token, '203.0.113.2', 'b')).toBe(429);
+    });
+
+    it('sends forms and uses a plugin only while it has that use', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session })).result;
+      const submit = async () => (await get(token, `/public/forms/${tenants[0]._id}/submit`, { method: 'POST', payload: { data: { a: 1 } } })).statusCode;
+      const search = async () => (await get(token, '/plugins/studio/search', { method: 'POST' })).statusCode;
+      expect([await submit(), await search()]).toEqual([403, 403]);
+
+      expect((await site('setUses', { session, uses: ['forms:submit', 'studio.search'] })).result.uses).toEqual(['published:read', 'forms:submit', 'studio.search']);
+      expect(await submit()).not.toBe(403);
+      expect(await search()).toBe(200);
+
+      expect((await site('setUses', { session, uses: [] })).result.uses).toEqual(['published:read']);
+      expect([await submit(), await search()]).toEqual([403, 403]);
+    });
+
+    it('passes on only what the person may do', async () => {
+      const { reference: owner } = await open(await signIn('owner'));
+      const { reference: admin } = await open(await signIn('admin'));
+      const { reference: editor } = await open(await signIn('editor'));
+      expect(await site('issue', { session: editor })).toEqual({ code: 'EXTENSION_SITE_TOKEN_FORBIDDEN' });
+      expect(await site('issue', { session: admin, uses: ['studio.search'] })).toEqual({ code: 'EXTENSION_SITE_TOKEN_USE_NOT_HELD' });
+      expect(await site('issue', { session: owner, uses: ['unknown.use'] })).toEqual({ code: 'EXTENSION_SITE_TOKEN_USE_UNAVAILABLE' });
+      expect(await site('issue', { session: owner, tenantId: String(tenants[1]._id) })).toEqual({ code: 'EXTENSION_SITE_TOKEN_FORBIDDEN' });
+      expect(await site('issue', { session: owner, permission: 'users:manage' })).toEqual({ code: 'EXTENSION_SITE_TOKEN_INVALID' });
+      expect(await site('issue', { session: 'none' })).toEqual({ result: null });
+      expect(await site('setUses', { session: owner, uses: [] })).toEqual({ code: 'EXTENSION_SITE_TOKEN_NOT_FOUND' });
+
+      await site('issue', { session: owner, uses: ['studio.search'] });
+      expect((await site('setUses', { session: admin, uses: ['studio.search', 'forms:submit'] })).result.uses).toContain('studio.search');
+      expect((await site('setUses', { session: admin, uses: ['forms:submit'] })).result.uses).not.toContain('studio.search');
+      expect(await site('setUses', { session: admin, uses: ['studio.search'] })).toEqual({ code: 'EXTENSION_SITE_TOKEN_USE_NOT_HELD' });
+    });
+
+    it('outlives the person, is replaced by the next one and ends when it is revoked', async () => {
+      const person = await signIn('owner');
+      const { reference: session } = await open(person);
+      const works = async (token) => (await get(token, '/contents')).statusCode;
+      const first = (await site('issue', { session })).result.token;
+      const other = (await site('issue', { session, reference: 'site-2' })).result.token;
+      const second = (await site('issue', { session })).result.token;
+      expect([await works(first), await works(second), await works(other)]).toEqual([401, 200, 200]);
+
+      const { body } = await person.call('GET', '/api-tokens');
+      expect(body.tokens).toEqual([]);
+      const { _id } = await common.ApiToken.findOne({ tenantId: tenants[0]._id });
+      expect((await person.call('PUT', `/api-tokens/${_id}`, { role: 'owner' })).status).toBe(404);
+
+      await common.User.updateOne({ _id: person.user._id }, { $set: { status: 'inactive' } });
+      expect(await works(second)).toBe(200);
+      expect(await site('issue', { session })).toEqual({ result: null });
+      expect(await site('revoke', { tenantId: String(tenants[1]._id) })).toEqual({ result: { revoked: 0 } });
+      expect(await site('revoke', {})).toEqual({ result: { revoked: 1 } });
+      expect(await site('revoke', {})).toEqual({ result: { revoked: 0 } });
+      expect([await works(second), await works(other)]).toEqual([401, 200]);
+    });
   });
 });

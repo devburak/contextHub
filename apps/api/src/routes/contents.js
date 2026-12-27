@@ -7,6 +7,7 @@ const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
 const contentMarkdown = require('../services/contentMarkdown/queue')
 const { allowEdgeCache, skipPurgeForUnpublishedSave } = require('../lib/edgeCache')
+const { PUBLISHED_READ, assertPublished, readsPublishedOnly } = require('../lib/tokenUses')
 const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission')
 
 // Adds the address of the public Markdown file, so a front end can announce it.
@@ -53,6 +54,7 @@ async function contentRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
 
   fastify.get('/contents', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -75,7 +77,8 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const { status, search, category, categories, categoryName, tag, tagName, publishedFrom, publishedTo, page, limit, view } = request.query
+      const { search, category, categories, categoryName, tag, tagName, publishedFrom, publishedTo, page, limit, view } = request.query
+      const status = readsPublishedOnly(request) ? 'published' : request.query.status
       const result = await contentService.listContents({
         tenantId: request.tenantId,
         filters: {
@@ -186,6 +189,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.get('/contents/slug/:slug', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -209,7 +213,7 @@ async function contentRoutes(fastify) {
       const content = await withMarkdownUrl(request, await contentService.getContentBySlug({
         tenantId: request.tenantId,
         slug: request.params.slug,
-        status: request.query?.status,
+        status: readsPublishedOnly(request) ? 'published' : request.query?.status,
         publishedFrom: request.query?.publishedFrom,
         publishedTo: request.query?.publishedTo
       }))
@@ -229,6 +233,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.get('/contents/:id', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -241,10 +246,10 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const content = await withMarkdownUrl(request, await contentService.getContent({
+      const content = await withMarkdownUrl(request, assertPublished(request, await contentService.getContent({
         tenantId: request.tenantId,
         contentId: request.params.id,
-      }))
+      })))
       if (request.authType === 'api_token') {
         const publicContent = await contentService.filterPublicCustomFields({
           tenantId: request.tenantId,

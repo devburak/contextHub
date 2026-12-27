@@ -5,11 +5,13 @@ const {
 } = require('../middleware/auth')
 const categoryService = require('../services/categoryService')
 const { allowEdgeCache } = require('../lib/edgeCache')
+const { PUBLISHED_READ } = require('../lib/tokenUses')
 
 async function categoryRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
 
   fastify.get('/categories', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -91,6 +93,7 @@ async function categoryRoutes(fastify) {
   })
 
   fastify.get('/categories/:id', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {

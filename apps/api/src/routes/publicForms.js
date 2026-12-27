@@ -4,8 +4,9 @@ const { checkRequestLimit } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
-const { extractTrustedClientIp } = require('../services/clientIp');
+const { extractTrustedClientIp, normalizeIp } = require('../services/clientIp');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
+const { SUBMIT_FORMS, allowsUse, isLimitedToken } = require('../lib/tokenUses');
 
 /**
  * Rate limiting configuration for form submissions
@@ -329,6 +330,16 @@ async function enforceRateLimit(tenantId, identifier = 'anonymous') {
 }
 
 /**
+ * The server of a website sends the forms of all its visitors from one address, so it
+ * names the visitor. Anybody else could name any address to get around the limits, so
+ * only a token that was issued to a website is believed.
+ */
+function submitterIp(request) {
+  const visitorIp = isLimitedToken(request.apiToken) ? normalizeIp(request.headers['x-visitor-ip']) : null;
+  return visitorIp || extractTrustedClientIp(request);
+}
+
+/**
  * Validate API key and extract tenant ID
  */
 async function validateApiKey(request, reply) {
@@ -378,7 +389,7 @@ async function validateApiKey(request, reply) {
     : ['read'];
 
   // Check if token has write scope
-  if (!scopes.includes('write')) {
+  if (isLimitedToken(apiToken) ? !allowsUse(apiToken, SUBMIT_FORMS) : !scopes.includes('write')) {
     return reply.code(403).send({
       error: 'InsufficientPermissions',
       message: 'API key does not have write permission'
@@ -661,7 +672,7 @@ async function publicFormRoutes(fastify) {
       if (reply.sent) return reply;
 
       // Extract client identification signals
-      const ip = extractTrustedClientIp(request);
+      const ip = submitterIp(request);
       const userAgent = request.headers['user-agent'] || '';
       const acceptLanguage = request.headers['accept-language'] || '';
 

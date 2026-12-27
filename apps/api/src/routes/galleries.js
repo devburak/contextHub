@@ -1,11 +1,13 @@
 const galleryService = require('../services/galleryService');
 const { tenantContext, authenticate, requireEditor } = require('../middleware/auth');
 const { allowEdgeCache } = require('../lib/edgeCache');
+const { PUBLISHED_READ, assertPublished, readsPublishedOnly } = require('../lib/tokenUses');
 
 async function galleryRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
 
   fastify.get('/galleries', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -24,6 +26,7 @@ async function galleryRoutes(fastify) {
       tenantId: request.tenantId,
       search,
       contentId,
+      status: readsPublishedOnly(request) ? 'published' : undefined,
       page,
       limit
     });
@@ -32,6 +35,7 @@ async function galleryRoutes(fastify) {
   });
 
   fastify.get('/galleries/:id', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -44,10 +48,10 @@ async function galleryRoutes(fastify) {
     }
   }, async (request, reply) => {
     try {
-      const gallery = await galleryService.getGallery({
+      const gallery = assertPublished(request, await galleryService.getGallery({
         tenantId: request.tenantId,
         galleryId: request.params.id
-      });
+      }));
       allowEdgeCache(request, reply, [gallery]);
       return reply.send({ gallery });
     } catch (error) {
