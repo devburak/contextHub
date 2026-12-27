@@ -238,6 +238,17 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       expect((await get(token, '/plugins/studio/closed', { method: 'POST' })).statusCode).toBe(403);
     });
 
+    it('tells beforehand which permissions a person could pass on', async () => {
+      const grantable = async (role) => {
+        const { reference } = await open(await signIn(role));
+        const payload = { reference, grantable: ['studio.search', 'missing.permission', 'users:manage'] };
+        const response = await app.inject({ method: 'POST', url: '/api/plugins/studio/read', payload });
+        return response.json().session.tenants[0].grantable;
+      };
+      expect(await grantable('owner')).toEqual(['studio.search']);
+      expect(await grantable('admin')).toEqual([]);
+    });
+
     it('limits forms by the visitor that a website names, and believes no other token', async () => {
       const { reference: session } = await open(await signIn('owner'));
       const { token } = (await site('issue', { session, uses: ['forms:submit'] })).result;

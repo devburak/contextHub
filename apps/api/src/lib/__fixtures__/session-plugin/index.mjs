@@ -1,6 +1,6 @@
 export async function registerApi(app, { sessions, siteTokens, auth }) {
   app.post('/open', { preHandler: sessions.guard }, async (request) => sessions.open(request));
-  app.post('/read', async ({ body }) => ({ session: await sessions.read(body.reference, { tenantId: body.tenantId }) }));
+  app.post('/read', async ({ body }) => ({ session: await sessions.read(body.reference, { tenantId: body.tenantId, grantable: body.grantable }) }));
 
   app.post('/site-tokens/:action', async ({ body, params }, reply) => {
     try {
