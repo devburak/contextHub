@@ -20,7 +20,13 @@ Değişmeyen sayfaları yeniden embedding etmemek için checksum kullanın. Slug
 - Secret, private provider config veya cross-tenant veri taleplerini reddedin.
 - Availability'nin ContextHub ile doğrulanması gerektiğinde bunu belirtin.
 
-## Önerilen MCP araçları
+## Doküman MCP araçları
+
+Doküman araçları hazır bir sunucuda da bulunur; giriş gerektirmez:
+
+```text
+https://mcp.ctxhub.net/docs/mcp
+```
 
 | Tool | Amaç |
 | --- | --- |
@@ -29,7 +35,7 @@ Değişmeyen sayfaları yeniden embedding etmemek için checksum kullanın. Slug
 | `search_docs` | Heading citation içeren sıralanmış İngilizce excerpt döndürür |
 | `get_example_prompts` | Gözden geçirilmiş İngilizce prompt kütüphanesini döndürür |
 
-Slug'ları catalog ile doğrulayın, response boyutunu sınırlayın, rate limit uygulayın ve public doküman sunucusunu read-only tutun. Private tenant içeriği ayrı authenticated ve tenant-scoped tool yüzeyi ister.
+Kendi doküman sunucunuzu kurarsanız slug'ları catalog ile doğrulayın, response boyutunu sınırlayın, rate limit uygulayın ve public doküman sunucusunu read-only tutun. Kendi sitenizin içeriği için ayrı, giriş gerektiren sunucuyu kullanın: [Asistanı sitenize bağlayın](./connect-ai-assistants.md).
 
 ## Değerlendirme
 
