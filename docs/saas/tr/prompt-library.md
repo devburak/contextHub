@@ -5,7 +5,7 @@ Bu sayfadaki promptlar coding agent'lar için İngilizce hazırlanmıştır. Kö
 ## Content entegrasyonu geliştirin
 
 ```prompt
-Build a production-ready server-side ContextHub Cloud Content integration for [framework]. Use https://api.ctxhub.net/api, read the ctx_ API token only from a server secret, request status=published, fetch detail by slug, sanitize rich HTML, render featured media accessibly, add request timeouts, and implement tenant-safe 30–60 second caching with webhook invalidation. Do not expose the token in browser code.
+Build a production-ready server-side ContextHub Cloud Content integration for [framework]. Use https://api.ctxhub.net/api, read the ctx_ API token only from a server secret, send status=published on every list and slug request so that drafts never reach visitors and lists can use the edge cache, fetch detail by slug, sanitize rich HTML, render featured media accessibly, add request timeouts, and implement tenant-safe 30–60 second caching with webhook invalidation. Do not expose the token in browser code.
 ```
 
 ## Public Collection görünümü geliştirin
@@ -23,7 +23,7 @@ Create a ContextHub Cloud Media renderer that prefers a requested named variant,
 ## Cache politikası tasarlayın
 
 ```prompt
-Design a tenant-safe caching strategy for a ContextHub Cloud application. Use request/render deduplication, a 30–60 second shared application-cache starting point, webhook-driven invalidation, a cache key containing tenant, method, normalized path/query, locale, and representation version, and HIT/MISS/STALE/BYPASS observability. Explicitly list responses that must never be cached.
+Design a tenant-safe caching strategy for a ContextHub Cloud application. Use request/render deduplication, a 30–60 second shared application-cache starting point, webhook-driven invalidation, a cache key containing tenant, method, normalized path/query, locale, and representation version, and HIT/MISS/STALE/BYPASS observability. Request content lists with status=published, because the ContextHub edge cache does not store other content lists. Explicitly list responses that must never be cached.
 ```
 
 ## Authentication sınırlarını inceleyin

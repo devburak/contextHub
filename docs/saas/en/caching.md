@@ -24,7 +24,7 @@ An API token must not become part of a loggable cache key. Derive a stable tenan
 
 ## Safe candidates
 
-- Published content list and slug detail reads.
+- Published content list and slug detail reads. Send `status=published`: the ContextHub edge cache does not store content lists without it.
 - Public collection lists, detail records, and bounded DSL queries.
 - Menus and public form definitions.
 - Public tenant branding and non-personalized placement definitions.
