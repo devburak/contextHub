@@ -24,7 +24,7 @@ API token loglanabilir cache key'in parçası olmamalıdır. Authentication sonr
 
 ## Güvenli adaylar
 
-- Published content liste ve slug detay okumaları.
+- Published content liste ve slug detay okumaları. `status=published` gönderin; ContextHub edge cache'i bu parametre olmadan istenen içerik listelerini saklamaz.
 - Public collection liste, detay ve sınırlandırılmış DSL query'leri.
 - Menüler ve public form definition'ları.
 - Public tenant branding ve kişiselleştirilmemiş placement definition'ları.
