@@ -13,6 +13,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const accountProofService = require('./accountProofService');
 const roleService = require('./roleService');
+const { assertCanGrant } = require('../lib/permissionGrants');
 const { mailService } = require('./mailService');
 const { hostedOperationsNotificationService } = require('./hostedOperationsNotificationService');
 
@@ -34,8 +35,8 @@ function assertSameEmail(user, email) {
 }
 
 // Only an owner may grant the owner role or change the membership of an owner.
-function assertOwnerOperator(operatorRole) {
-  if (operatorRole === ROLE_KEYS.OWNER) return;
+function assertOwnerOperator(operator) {
+  if (operator?.role === ROLE_KEYS.OWNER) return;
   const error = new Error('Only an owner can assign the owner role or change another owner');
   error.code = 'OWNER_REQUIRED';
   throw error;
@@ -321,7 +322,7 @@ class UserService {
     return user.toObject({ versionKey: false });
   }
 
-  async updateUserRole(userId, tenantId, roleKey, operatorRole) {
+  async updateUserRole(userId, tenantId, roleKey, operator) {
     const resolvedRole = await roleService.resolveRole({ tenantId, roleKey });
 
     if (!resolvedRole) {
@@ -333,10 +334,14 @@ class UserService {
       return null;
     }
 
+    if (String(membership.roleId) !== String(resolvedRole._id)) {
+      assertCanGrant(operator, resolvedRole);
+    }
+
     const isOwner = membership.role === ROLE_KEYS.OWNER;
     const becomesOwner = resolvedRole.key === ROLE_KEYS.OWNER;
     if (isOwner || becomesOwner) {
-      assertOwnerOperator(operatorRole);
+      assertOwnerOperator(operator);
     }
     if (isOwner && !becomesOwner && membership.status === 'active') {
       await assertOtherActiveOwner(userId, tenantId);
@@ -350,7 +355,7 @@ class UserService {
     return membership;
   }
 
-  async toggleUserStatus(userId, tenantId, operatorRole) {
+  async toggleUserStatus(userId, tenantId, operator) {
     const membership = await Membership.findOne({ userId, tenantId });
 
     if (!membership) {
@@ -360,10 +365,15 @@ class UserService {
     const nextStatus = membership.status === 'active' ? 'inactive' : 'active';
 
     if (membership.role === ROLE_KEYS.OWNER) {
-      assertOwnerOperator(operatorRole);
+      assertOwnerOperator(operator);
       if (nextStatus !== 'active') {
         await assertOtherActiveOwner(userId, tenantId);
       }
+    }
+
+    if (nextStatus === 'active') {
+      const { role, permissions } = await roleService.ensureRoleReference(membership, tenantId);
+      assertCanGrant(operator, { permissions, level: role?.level });
     }
 
     membership.status = nextStatus;

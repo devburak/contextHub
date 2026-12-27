@@ -1,6 +1,7 @@
 const { User, Tenant, Membership } = require('@contexthub/common');
 const ActivityLog = require('@contexthub/common/src/models/ActivityLog');
 const roleService = require('./roleService');
+const { assertCanGrant } = require('../lib/permissionGrants');
 const tenantService = require('./tenantService');
 const tenantSubscriptionService = require('./tenantSubscriptionService');
 const bcrypt = require('bcryptjs');
@@ -812,7 +813,7 @@ class AuthService {
     return { success: true };
   }
 
-  async inviteUser(email, tenantId, role, invitedBy) {
+  async inviteUser(email, tenantId, role, invitedBy, operator) {
     await invitationPolicyService.assertInvitationsAllowed(tenantId);
 
     // Global hesap varlığı davet edene açıklanmaz; bu ayrım yalnızca servis içinde kalır.
@@ -829,6 +830,8 @@ class AuthService {
     if (!resolvedRole) {
       throw new Error('Role not found');
     }
+
+    assertCanGrant(operator, resolvedRole);
 
     const existingMembershipForQuota = existingUser
       ? await Membership.findOne({ userId: existingUser._id, tenantId }).select('status role')
@@ -955,7 +958,7 @@ class AuthService {
     }
   }
 
-  async resendInvitation(userId, tenantId, invitedBy) {
+  async resendInvitation(userId, tenantId, invitedBy, operator) {
     await invitationPolicyService.assertInvitationsAllowed(tenantId);
     const membership = await Membership.findOne({ userId, tenantId });
 
@@ -966,6 +969,9 @@ class AuthService {
     if (membership.status === 'active') {
       throw new Error('User already active');
     }
+
+    const { role, permissions } = await roleService.ensureRoleReference(membership, tenantId);
+    assertCanGrant(operator, { permissions, level: role?.level });
 
     return this.issueInvitation({ membership, tenantId, invitedBy });
   }

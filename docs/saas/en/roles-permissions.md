@@ -33,7 +33,7 @@ DELETE /api/roles/:id
 PUT    /api/users/:id/role
 ```
 
-Custom role keys cannot replace system role keys. A custom role still assigned to a membership cannot be deleted. Only an owner can assign the owner role, and owner safety checks prevent removing the tenant's last owner.
+Custom role keys cannot replace system role keys. A custom role still assigned to a membership cannot be deleted. Nobody can grant a permission they do not have, whether through a role, an assignment, or an invitation. Only an owner can assign the owner role, and owner safety checks prevent removing the tenant's last owner.
 
 ## Agency pattern
 

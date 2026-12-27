@@ -2,6 +2,7 @@ const { Role, Membership, rbac } = require('@contexthub/common');
 
 const { DEFAULT_ROLES, ROLE_KEYS, getRoleLevel } = rbac;
 const { PERMISSIONS } = rbac;
+const { assertCanGrant } = require('../lib/permissionGrants');
 
 class RoleService {
   constructor() {
@@ -175,7 +176,7 @@ class RoleService {
     return Array.from(unique);
   }
 
-  async createRole(tenantId, payload, operatorId) {
+  async createRole(tenantId, payload, operatorId, operator) {
     if (!tenantId) {
       throw new Error('Tenant ID is required to create custom roles');
     }
@@ -230,6 +231,8 @@ class RoleService {
         : baseRole?.permissions ?? []
     );
 
+    assertCanGrant(operator, { permissions, level });
+
     const role = new Role({
       tenantId,
       key,
@@ -248,7 +251,7 @@ class RoleService {
     return this.formatRole(role);
   }
 
-  async updateRole(roleId, tenantId, updates = {}, operatorId) {
+  async updateRole(roleId, tenantId, updates = {}, operatorId, operator) {
     if (!roleId) {
       throw new Error('Role ID is required');
     }
@@ -292,6 +295,11 @@ class RoleService {
     if (Object.keys(next).length === 0) {
       return this.formatRole(role);
     }
+
+    assertCanGrant(operator, {
+      permissions: next.permissions ?? role.permissions,
+      level: next.level ?? role.level,
+    }, role);
 
     next.updatedBy = operatorId || null;
 

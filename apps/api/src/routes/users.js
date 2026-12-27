@@ -4,6 +4,7 @@ const accountProofService = require('../services/accountProofService');
 const emailChangeService = require('../services/emailChangeService');
 const { setSessionCookie } = require('../services/sessionSecurity');
 const roleService = require('../services/roleService');
+const { operatorOf } = require('../lib/permissionGrants');
 const AuthService = require('../services/authService');
 const { 
   tenantContext, 
@@ -153,7 +154,7 @@ async function userRoutes(fastify) {
       }
 
       const authService = new AuthService(fastify);
-      await authService.inviteUser(email, request.tenantId, normalizedRole, request.user?._id ?? null);
+      await authService.inviteUser(email, request.tenantId, normalizedRole, request.user?._id ?? null, operatorOf(request));
       return reply.code(202).send({ accepted: true, message: 'Invitation request accepted' });
     } catch (error) {
       return reply.code(error.statusCode || 400).send({
@@ -313,7 +314,7 @@ async function userRoutes(fastify) {
         request.params.id, 
         request.tenantId, 
         request.body.role,
-        request.userRole
+        operatorOf(request)
       );
 
       if (!membership) {
@@ -333,6 +334,9 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
       if (error.code === 'OWNER_REQUIRED') {
         return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
       }
@@ -380,7 +384,7 @@ async function userRoutes(fastify) {
     }
   }, async function(request, reply) {
     try {
-      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId, request.userRole);
+      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId, operatorOf(request));
 
       if (!membership) {
         return reply.code(404).send({ error: 'User membership not found' });
@@ -394,6 +398,9 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
       if (error.code === 'OWNER_REQUIRED') {
         return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
       }
@@ -741,7 +748,8 @@ async function userRoutes(fastify) {
         email,
         request.tenantId,
         normalizedRole,
-        request.user._id
+        request.user._id,
+        operatorOf(request)
       );
 
       // Hesabın sistemde bulunup bulunmadığını veya üyelik durumunu açıklama.
@@ -778,7 +786,8 @@ async function userRoutes(fastify) {
       await authService.resendInvitation(
         request.params.id,
         request.tenantId,
-        request.user?._id ?? null
+        request.user?._id ?? null,
+        operatorOf(request)
       );
 
       return reply.code(202).send({ accepted: true, message: 'Invitation request accepted' });
