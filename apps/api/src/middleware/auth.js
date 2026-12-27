@@ -240,7 +240,9 @@ async function authenticateApiToken(request, reply) {
     if (apiToken.createdBy) {
       const user = await User.findById(apiToken.createdBy).select('-password');
       if (user) {
-        if (!ensureActiveUser(user, reply)) return reply;
+        // How long the token works is its own setting. The creator's e-mail
+        // verification only concerns signing in.
+        if (!ensureEnabledAccount(user, reply)) return reply;
         request.user = user;
       }
     }
@@ -337,7 +339,7 @@ async function verifyJwtSession(request, reply) {
   return decoded;
 }
 
-function ensureActiveUser(user, reply) {
+function ensureEnabledAccount(user, reply) {
   if (user.status !== 'active') {
     reply.code(403).send({
       error: 'AccountDisabled',
@@ -345,6 +347,12 @@ function ensureActiveUser(user, reply) {
     });
     return false;
   }
+
+  return true;
+}
+
+function ensureActiveUser(user, reply) {
+  if (!ensureEnabledAccount(user, reply)) return false;
 
   const reverificationDays = Number(process.env.EMAIL_REVERIFICATION_DAYS) || 90;
   const verificationReference = user.emailVerifiedAt || user.createdAt;
