@@ -7,6 +7,7 @@ const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
 const contentMarkdown = require('../services/contentMarkdown/queue')
 const { allowEdgeCache } = require('../lib/edgeCache')
+const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission')
 
 // Adds the address of the public Markdown file, so a front end can announce it.
 // Reading content must keep working even if this lookup fails.
@@ -109,6 +110,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.post('/contents', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor],
     schema: {
       body: {
@@ -141,9 +143,11 @@ async function contentRoutes(fastify) {
         userId: request.user?._id?.toString(),
         payload: request.body,
         featureFlags,
+        draftsOnly: request.draftsOnly,
       })
       return reply.code(201).send({ content })
     } catch (error) {
+      if (error.code === PUBLISH_PERMISSION_REQUIRED) return sendPublishPermissionRequired(reply)
       if (error.code === contentService.CONTENT_SCHEDULING_DISABLED_CODE) {
         request.log.warn({ err: error }, 'Attempted to schedule content while feature disabled')
         return reply.code(403).send({ error: 'FeatureDisabled', message: error.message })
@@ -255,6 +259,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.put('/contents/:id', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor],
     schema: {
       params: {
@@ -294,9 +299,11 @@ async function contentRoutes(fastify) {
         userId: request.user?._id?.toString(),
         payload: request.body || {},
         featureFlags,
+        draftsOnly: request.draftsOnly,
       })
       return reply.send({ content })
     } catch (error) {
+      if (error.code === PUBLISH_PERMISSION_REQUIRED) return sendPublishPermissionRequired(reply)
       if (error.code === contentService.CONTENT_SCHEDULING_DISABLED_CODE) {
         request.log.warn({ err: error }, 'Attempted to schedule content while feature disabled')
         return reply.code(403).send({ error: 'FeatureDisabled', message: error.message })

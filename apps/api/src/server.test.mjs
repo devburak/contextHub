@@ -165,7 +165,7 @@ describe('API server', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 8
+      apiRevision: 9
     });
   });
 

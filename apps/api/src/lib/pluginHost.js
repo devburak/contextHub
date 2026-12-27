@@ -22,7 +22,8 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.backup.export',
   'tenant.backup.restore',
   'tenant.settings.enumerate',
-  'tenant.secrets.manage'
+  'tenant.secrets.manage',
+  'tenant.api-tokens.issue'
 ]);
 
 class PluginHostError extends Error {

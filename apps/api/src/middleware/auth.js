@@ -11,6 +11,7 @@ const {
 } = require('../services/sessionSecurity');
 const { logSecurityEvent } = require('../services/auditService');
 const { isAccountBillingEnabled } = require('../lib/billingConfig');
+const { sendPublishPermissionRequired } = require('../lib/publishPermission');
 
 const {
   getRoleLevel,
@@ -214,6 +215,12 @@ async function authenticateApiToken(request, reply) {
         error: 'InsufficientPermissions',
         message: 'API token scope does not allow this action'
       });
+    }
+
+    request.draftsOnly = apiToken.canPublish === false;
+    if (request.draftsOnly && !SAFE_METHODS.has(request.method)
+      && !request.routeOptions?.config?.allowsDraftWrites) {
+      return sendPublishPermissionRequired(reply);
     }
 
     const roleDoc = await roleService.resolveRole({ tenantId: request.tenantId, roleKey: tokenRole });

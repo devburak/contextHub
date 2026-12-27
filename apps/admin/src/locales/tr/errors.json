@@ -65,6 +65,7 @@
   "errors.GalleryUpdateFailed": "Galeri güncellenemedi.",
   "errors.HalfDaySyncFailed": "Yarım günlük senkronizasyon tamamlanamadı.",
   "errors.InsufficientPermissions": "Bu işlem için yeterli yetkiniz yok.",
+  "errors.PublishPermissionRequired": "Bu API token'ı yalnız taslak hazırlayabilir. Bu işlem için yayınlama yetkisi gerekir.",
   "errors.InternalServerError": "Beklenmeyen bir sunucu hatası oluştu.",
   "errors.InvalidApiKey": "API anahtarı geçersiz.",
   "errors.InvalidData": "Gönderilen veri geçersiz.",

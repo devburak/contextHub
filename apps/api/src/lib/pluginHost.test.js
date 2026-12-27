@@ -52,7 +52,7 @@ describe('plugin host', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 8
+      apiRevision: 9
     })
     expect(result.registry.inventory()).toEqual([
       expect.objectContaining({ name: 'dummy', routePrefix: '/api/dummy' })
@@ -120,7 +120,7 @@ describe('plugin host', () => {
       code: 'PLUGIN_CORE_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ apiRevision: 9 }), {
+      validatePluginManifest(validManifest({ apiRevision: 10 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
@@ -245,7 +245,7 @@ describe('plugin host', () => {
       }
     })
 
-    expect(context.revision).toBe(8)
+    expect(context.revision).toBe(9)
     expect(Object.isFrozen(context.sources)).toBe(true)
     expect(context.sources).toEqual({
       getContentSnapshot: expect.any(Function),
@@ -261,6 +261,15 @@ describe('plugin host', () => {
     const context = createExtensionApi({ manifest, logger: {} })
     expect(Object.isFrozen(context.indexing)).toBe(true)
     expect(Object.keys(context.indexing).sort()).toEqual(['allocateSequence', 'scanSources'])
+  })
+
+  it('issues API tokens only for a plugin that declares the capability', async () => {
+    const { createExtensionApi } = await import('./extensionApi.js')
+    const manifest = validatePluginManifest(validManifest({ capabilities: ['tenant.api-tokens.issue'], apiRevision: 9 }), { coreVersion: '0.1.0' })
+    const plain = validatePluginManifest(validManifest(), { coreVersion: '0.1.0' })
+
+    expect(Object.keys(createExtensionApi({ manifest, logger: {} }).apiTokens)).toEqual(['issue'])
+    expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('apiTokens')
   })
 
   it('exposes privileged backup sources and secrets only to declared capabilities', async () => {

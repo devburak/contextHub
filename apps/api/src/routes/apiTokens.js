@@ -1,9 +1,9 @@
-const crypto = require('crypto');
 const ApiToken = require('@contexthub/common/src/models/ApiToken');
 const { tenantContext, authenticate } = require('../middleware/auth');
 const edgeGatewaySyncService = require('../services/edgeGatewaySyncService');
 const { logSecurityEvent } = require('../services/auditService');
 const roleService = require('../services/roleService');
+const { createApiToken, expiryFromDays } = require('../services/apiTokenService');
 
 function availableExtensionPermissions() {
   return roleService.listExtensionPermissions().map(({ plugin, permissions }) => ({
@@ -59,6 +59,7 @@ async function apiTokenRoutes(fastify) {
                   role: { type: 'string', description: 'Role-based permissions' },
                   scopes: { type: 'array', items: { type: 'string' } },
                   permissions: { type: 'array', items: { type: 'string' } },
+                  canPublish: { type: 'boolean' },
                   expiresAt: { type: 'string', format: 'date-time', nullable: true },
                   lastUsedAt: { type: 'string', format: 'date-time', nullable: true },
                   createdAt: { type: 'string', format: 'date-time' },
@@ -113,6 +114,7 @@ async function apiTokenRoutes(fastify) {
           role: token.role || 'viewer',
           scopes: token.scopes,
           permissions: token.permissions || [],
+          canPublish: token.canPublish !== false,
           expiresAt: token.expiresAt,
           lastUsedAt: token.lastUsedAt,
           createdAt: token.createdAt,
@@ -165,6 +167,11 @@ async function apiTokenRoutes(fastify) {
             description: 'Explicit plugin permissions granted to this token',
             default: []
           },
+          canPublish: {
+            type: 'boolean',
+            description: 'False: the token may prepare drafts but not publish or change anything visitors see',
+            default: true
+          },
           expiresInDays: {
             type: 'number',
             minimum: 0,
@@ -187,6 +194,7 @@ async function apiTokenRoutes(fastify) {
                 role: { type: 'string', description: 'Role-based permissions for this token' },
                 scopes: { type: 'array', items: { type: 'string' } },
                 permissions: { type: 'array', items: { type: 'string' } },
+                canPublish: { type: 'boolean' },
                 expiresAt: { type: 'string', format: 'date-time', nullable: true },
                 createdAt: { type: 'string', format: 'date-time' }
               }
@@ -201,7 +209,7 @@ async function apiTokenRoutes(fastify) {
       const tenantId = request.tenantId;
       const userRole = request.userRole;
       const userId = request.user._id;
-      const { name, role = 'viewer', scopes = ['read'], permissions = [], expiresInDays } = request.body;
+      const { name, role = 'viewer', scopes = ['read'], permissions = [], canPublish = true, expiresInDays } = request.body;
 
       // Only owners can create API tokens
       if (userRole !== 'owner') {
@@ -213,51 +221,11 @@ async function apiTokenRoutes(fastify) {
 
       const extensionPermissions = validateExtensionPermissions(permissions);
 
-      // Generate a secure random token
-      const tokenValue = crypto.randomBytes(32).toString('hex');
-      const token = `ctx_${tokenValue}`; // Add prefix immediately
-
-      // Hash the token for storage (with prefix)
-      const hash = crypto.createHash('sha256').update(token).digest('hex');
-
-      // Calculate expiration date if provided
-      let expiresAt = null;
-      if (expiresInDays) {
-        expiresAt = new Date();
-        expiresAt.setDate(expiresAt.getDate() + expiresInDays);
-      }
-
-      // Create token
-      const apiToken = new ApiToken({
-        tenantId,
-        name,
-        hash,
-        role,
-        scopes,
-        permissions: extensionPermissions,
-        expiresAt,
-        createdBy: userId,
+      const { apiToken, token } = await createApiToken({
+        tenantId, userId, name, role, scopes, permissions: extensionPermissions, canPublish, expiresInDays, request,
       });
-
-      await apiToken.save();
       edgeGatewaySyncService.syncApiTokenConfig({ apiToken }).catch((error) => {
         request.log.error({ err: error, tokenId: apiToken._id.toString(), tenantId }, 'Failed to sync API token to Edge gateway');
-      });
-
-      console.log(`[ApiToken] Created token: ${name} for tenant ${tenantId}`);
-      await logSecurityEvent({
-        action: 'api_token.created',
-        description: `API token oluşturuldu: ${name}`,
-        userId,
-        tenantId,
-        metadata: {
-          tokenId: apiToken._id.toString(),
-          role: apiToken.role,
-          scopes: apiToken.scopes,
-          permissions: apiToken.permissions,
-          expiresAt: apiToken.expiresAt,
-        },
-        request,
       });
 
       // Return the token ONLY ONCE - it won't be shown again
@@ -270,6 +238,7 @@ async function apiTokenRoutes(fastify) {
           role: apiToken.role,
           scopes: apiToken.scopes,
           permissions: apiToken.permissions,
+          canPublish: apiToken.canPublish,
           expiresAt: apiToken.expiresAt,
           createdAt: apiToken.createdAt,
         },
@@ -390,6 +359,7 @@ async function apiTokenRoutes(fastify) {
           },
           role: { type: 'string', enum: ['viewer', 'author', 'editor', 'admin', 'owner'] },
           permissions: { type: 'array', items: { type: 'string' } },
+          canPublish: { type: 'boolean' },
           expiresInDays: { type: 'number', minimum: 0 },
         },
       },
@@ -399,7 +369,7 @@ async function apiTokenRoutes(fastify) {
       const tenantId = request.tenantId;
       const userRole = request.userRole;
       const { tokenId } = request.params;
-      const { name, role, scopes, permissions, expiresInDays } = request.body;
+      const { name, role, scopes, permissions, canPublish, expiresInDays } = request.body;
 
       // Only owners can update API tokens
       if (userRole !== 'owner') {
@@ -423,11 +393,8 @@ async function apiTokenRoutes(fastify) {
       if (role !== undefined) token.role = role;
       if (scopes !== undefined) token.scopes = scopes;
       if (permissions !== undefined) token.permissions = validateExtensionPermissions(permissions);
-      if (expiresInDays !== undefined) {
-        token.expiresAt = expiresInDays === 0
-          ? null
-          : new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
-      }
+      if (canPublish !== undefined) token.canPublish = canPublish;
+      if (expiresInDays !== undefined) token.expiresAt = expiryFromDays(expiresInDays);
 
       await token.save();
       edgeGatewaySyncService.syncApiTokenConfig({ apiToken: token }).catch((error) => {
@@ -445,6 +412,7 @@ async function apiTokenRoutes(fastify) {
           role: token.role,
           scopes: token.scopes,
           permissions: token.permissions,
+          canPublish: token.canPublish,
         },
         request,
       });
@@ -457,6 +425,7 @@ async function apiTokenRoutes(fastify) {
           role: token.role,
           scopes: token.scopes,
           permissions: token.permissions,
+          canPublish: token.canPublish,
           expiresAt: token.expiresAt,
           lastUsedAt: token.lastUsedAt,
           createdAt: token.createdAt,

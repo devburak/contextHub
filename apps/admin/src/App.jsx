@@ -1,4 +1,4 @@
-import { Routes, Route, BrowserRouter, Navigate } from 'react-router-dom'
+import { Routes, Route, BrowserRouter, Navigate, useLocation } from 'react-router-dom'
 import { Suspense, useState, useMemo, useCallback, useEffect } from 'react'
 import Layout from './components/Layout.jsx'
 import Login from './pages/auth/Login.jsx'
@@ -53,9 +53,17 @@ import {
   setCsrfToken,
 } from './lib/api.js'
 import { adminPluginPages } from './plugins/registry.jsx'
+import { loginPathFor, requestedReturnTo, returnToFromLocation, tenantSelectionPathFor } from './lib/returnTo.js'
+
+function RedirectKeepingPage({ pathFor, keep = true, from = returnToFromLocation }) {
+  const location = useLocation()
+  return <Navigate to={pathFor(keep ? from(location) : '')} replace />
+}
 
 function App() {
   const [user, setUser] = useState(null)
+  // After signing out, the next person starts on the dashboard.
+  const [signedOut, setSignedOut] = useState(false)
   const [memberships, setMembershipsState] = useState([])
   const [activeTenantId, setActiveTenantId] = useState(null)
   const [authReady, setAuthReady] = useState(false)
@@ -156,6 +164,7 @@ function App() {
 
   const login = useCallback((authResult) => {
     applyAuthResult(authResult)
+    setSignedOut(false)
     setAuthReady(true)
   }, [applyAuthResult])
 
@@ -165,6 +174,7 @@ function App() {
     } catch (error) {
       console.warn('Server logout failed:', error)
     } finally {
+      setSignedOut(true)
       clearAuthState()
     }
   }, [clearAuthState])
@@ -173,6 +183,7 @@ function App() {
     try {
       await authAPI.logoutAll()
     } finally {
+      setSignedOut(true)
       clearAuthState()
     }
   }, [clearAuthState])
@@ -360,7 +371,7 @@ function App() {
               <Route path="/select-tenant" element={<TenantSelection />} />
               <Route path="/varliklar/yeni" element={<CreateTenant />} />
               <Route path="/transfer-accept" element={<AcceptTransfer />} />
-              <Route path="*" element={<Navigate to="/select-tenant" replace />} />
+              <Route path="*" element={<RedirectKeepingPage pathFor={tenantSelectionPathFor} />} />
             </Routes>
           ) : !user ? (
             <Routes>
@@ -371,7 +382,7 @@ function App() {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/verify-email" element={<VerifyEmail />} />
               <Route path="/accept-invite" element={<AcceptInvite />} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<RedirectKeepingPage pathFor={loginPathFor} keep={!signedOut} />} />
           </Routes>
         ) : (
           <Routes>
@@ -429,7 +440,7 @@ function App() {
               ))}
             </Route>
             {/* Fallback catch-all when authenticated */}
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<RedirectKeepingPage pathFor={(returnTo) => returnTo || '/'} from={requestedReturnTo} />} />
           </Routes>
         )}
         </AuthContext.Provider>
