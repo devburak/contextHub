@@ -52,10 +52,11 @@ function isOpaqueToken(token) {
   return typeof token === 'string' && OPAQUE_TOKEN_PATTERN.test(token);
 }
 
-async function getActiveMembershipDetails(userId) {
+async function getActiveMembershipDetails(userId, { tenantId } = {}) {
   const memberships = await Membership.find({
     userId,
-    status: 'active'
+    status: 'active',
+    ...(tenantId ? { tenantId } : {})
   }).populate({
     path: 'tenantId',
     select: 'name slug plan currentPlan status createdAt',
@@ -594,6 +595,7 @@ class AuthService {
       role,
       roleId,
       permissions,
+      sid: decoded.sid,
       authAt: sessionStart,
       primaryAuth: decoded.primaryAuth,
       mfaAt: decoded.mfaAt,
@@ -646,11 +648,14 @@ class AuthService {
 
     const remainingTtl = (decoded.exp ?? nowInSeconds()) - nowInSeconds();
     if (decoded.jti && remainingTtl > 0) {
-      const persisted = await tokenBlacklist.revokeJti(decoded.jti, remainingTtl, {
-        userId: decoded.sub || null,
-        reason: options.reason || 'logout',
-      });
-      if (!persisted) {
+      // The session id also ends what plugins opened from this session.
+      const persisted = await Promise.all([decoded.jti, decoded.sid].filter(Boolean).map(
+        (id) => tokenBlacklist.revokeJti(id, remainingTtl, {
+          userId: decoded.sub || null,
+          reason: options.reason || 'logout',
+        })
+      ));
+      if (persisted.includes(false)) {
         const fallbackUser = await User.findByIdAndUpdate(
           decoded.sub,
           { $inc: { tokenVersion: 1 } },
@@ -745,6 +750,7 @@ class AuthService {
       role: activeMembership.role,
       roleId: activeMembership.roleMeta?.id || null,
       permissions: activeMembership.permissions,
+      sid: decoded?.sid,
       authAt: decoded?.authAt ?? decoded?.iat ?? nowInSeconds(),
       primaryAuth: decoded?.primaryAuth,
       mfaAt: decoded?.mfaAt,
@@ -831,7 +837,10 @@ class AuthService {
       throw new Error('Role not found');
     }
 
-    assertCanGrant(operator, resolvedRole);
+    assertCanGrant(operator, {
+      permissions: roleService.permissionsOf(resolvedRole),
+      level: resolvedRole.level,
+    });
 
     const existingMembershipForQuota = existingUser
       ? await Membership.findOne({ userId: existingUser._id, tenantId }).select('status role')
@@ -1420,3 +1429,4 @@ class AuthService {
 }
 
 module.exports = AuthService;
+module.exports.getActiveMembershipDetails = getActiveMembershipDetails;

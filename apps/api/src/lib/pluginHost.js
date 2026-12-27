@@ -11,8 +11,10 @@ const {
   EXTENSION_API_REVISION,
   EXTENSION_API_VERSION
 } = require('./extensionContract');
+const { createExtensionSessionFacade } = require('./extensionSessionFacade');
 const { createExtensionRegistry } = require('./extensionRegistry');
 const roleService = require('../services/roleService');
+const { rbac } = require('@contexthub/common');
 
 const CORE_PACKAGE_PATH = path.resolve(__dirname, '../../../../package.json');
 const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -23,7 +25,8 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.backup.restore',
   'tenant.settings.enumerate',
   'tenant.secrets.manage',
-  'tenant.api-tokens.issue'
+  'tenant.api-tokens.issue',
+  'user.sessions.read'
 ]);
 
 class PluginHostError extends Error {
@@ -77,6 +80,56 @@ function validateConsumers(value, consumedTypes) {
       return Object.freeze({ name, types });
     })
   );
+}
+
+function declaredPermissions(value, permissions, label) {
+  const listed = uniqueStrings(value, label);
+  const undeclared = listed.find((permission) => !permissions.includes(permission));
+  if (undeclared) fail(`${label} uses undeclared permission: ${undeclared}`);
+  return listed;
+}
+
+function validatePermissionGroup(value, permissions) {
+  if (value === undefined) return null;
+  const labels = value?.permissions || {};
+  declaredPermissions(Object.keys(labels), permissions, 'permissionGroup');
+  return Object.freeze({
+    label: requiredString(value?.label, 'permissionGroup.label'),
+    permissions: Object.freeze(Object.entries(labels).map(([key, label]) => Object.freeze({
+      key,
+      label: requiredString(label, `permissionGroup label of ${key}`)
+    })))
+  });
+}
+
+function requiredSystemRole(value, label) {
+  const key = requiredString(value, label);
+  if (!rbac.DEFAULT_ROLES.some((role) => role.key === key)) fail(`${label} is not a system role: ${key}`);
+  return key;
+}
+
+function validateRoles(value = [], permissions) {
+  if (!Array.isArray(value)) fail('roles must be an array');
+  return Object.freeze(value.map((role) => {
+    const key = requiredString(role?.key, 'role.key');
+    if (!PLUGIN_NAME_PATTERN.test(key)) fail(`invalid role key: ${key}`);
+    const baseRole = requiredSystemRole(role.baseRole, `role ${key} baseRole`);
+    if (baseRole === rbac.ROLE_KEYS.OWNER) fail(`role ${key} cannot be based on the owner role`);
+    return Object.freeze({
+      key,
+      name: requiredString(role.name, `role ${key} name`),
+      description: requiredString(role.description, `role ${key} description`),
+      baseRole,
+      permissions: declaredPermissions(role.permissions, permissions, `role ${key} permissions`)
+    });
+  }));
+}
+
+function validateRolePermissions(value = {}, permissions) {
+  return Object.freeze(Object.fromEntries(Object.entries(value).map(([key, listed]) => [
+    requiredSystemRole(key, 'rolePermissions key'),
+    declaredPermissions(listed, permissions, `rolePermissions of ${key}`)
+  ])));
 }
 
 function validatePluginManifest(raw, options = {}) {
@@ -174,6 +227,9 @@ function validatePluginManifest(raw, options = {}) {
     routePrefix,
     permissions,
     featureKeys,
+    permissionGroup: validatePermissionGroup(raw.permissionGroup, permissions),
+    roles: validateRoles(raw.roles, permissions),
+    rolePermissions: validateRolePermissions(raw.rolePermissions, permissions),
     capabilities,
     consumesDomainEvents,
     consumers,
@@ -319,6 +375,7 @@ async function bootstrapExtensions(options = {}) {
         plugin.manifest.permissions
       );
     }
+    for (const plugin of plugins) permissionRegistry.registerExtensionRoles?.(plugin.manifest);
   }
 
   for (const { plugin, hook } of preparedPlugins) {
@@ -329,7 +386,12 @@ async function bootstrapExtensions(options = {}) {
             manifest: plugin.manifest,
             eventRegistry: options.eventRegistry,
             sources: sourceFacade,
-            logger: scopedApp.log
+            logger: scopedApp.log,
+            sessions: plugin.manifest.capabilities.includes('user.sessions.read')
+              ? createExtensionSessionFacade(plugin.manifest, {
+                signingKey: scopedApp.deriveKey(`extension-session:v1:${plugin.manifest.name}`)
+              })
+              : undefined
           });
           await hook(scopedApp, context);
         },

@@ -27,7 +27,13 @@ const slugifyKey = (value = '') => value
 
 const preparePermissions = (permissions = []) => stripManagePermissions(expandPermissions(permissions))
 
-const RoleForm = ({ mode, initialRole, systemRoles, onCancel, onSubmit, isSubmitting }) => {
+const CORE_GROUPS = Object.entries(PERMISSION_GROUPS).map(([key, permissions]) => ({
+  key,
+  label: PERMISSION_GROUP_LABELS[key] || key,
+  permissions: permissions.map((permission) => ({ key: permission, label: PERMISSION_LABELS[permission] || permission }))
+}))
+
+const RoleForm = ({ mode, initialRole, systemRoles, groups, onCancel, onSubmit, isSubmitting }) => {
   const { t } = useTranslation()
   const isEdit = mode === 'edit'
   const initialPermissions = useMemo(
@@ -189,22 +195,22 @@ const RoleForm = ({ mode, initialRole, systemRoles, onCancel, onSubmit, isSubmit
         <div className="space-y-4">
           <h3 className="text-sm font-medium text-gray-700">{t('users.roles.permissions')}</h3>
           <div className="space-y-4 max-h-96 overflow-y-auto pr-2">
-            {Object.entries(PERMISSION_GROUPS).map(([groupKey, permissions]) => (
+            {groups.map(({ key: groupKey, label: groupLabel, permissions }) => (
               <fieldset key={groupKey} className="border border-gray-200 rounded-md p-3">
                 <legend className="flex items-center justify-between gap-3 text-sm font-semibold text-gray-700">
-                  <span>{PERMISSION_GROUP_LABELS[groupKey] || groupKey}</span>
+                  <span>{groupLabel}</span>
                   <button
                     type="button"
-                    onClick={() => toggleGroup(permissions)}
+                    onClick={() => toggleGroup(permissions.map(({ key }) => key))}
                     className="text-xs font-medium text-blue-600 hover:text-blue-800"
                   >
-                    {permissions.every((permission) => selectedPermissions.includes(permission))
+                    {permissions.every(({ key }) => selectedPermissions.includes(key))
                       ? t('common.clear')
                       : t('common.select_all')}
                   </button>
                 </legend>
                 <div className="mt-2 space-y-2">
-                  {permissions.map((permission) => (
+                  {permissions.map(({ key: permission, label }) => (
                     <label key={permission} className="flex items-start gap-2 text-sm text-gray-700">
                       <input
                         type="checkbox"
@@ -212,7 +218,7 @@ const RoleForm = ({ mode, initialRole, systemRoles, onCancel, onSubmit, isSubmit
                         checked={selectedPermissions.includes(permission)}
                         onChange={() => togglePermission(permission)}
                       />
-                      <span>{PERMISSION_LABELS[permission] || permission}</span>
+                      <span>{label}</span>
                     </label>
                   ))}
                 </div>
@@ -225,11 +231,12 @@ const RoleForm = ({ mode, initialRole, systemRoles, onCancel, onSubmit, isSubmit
   )
 }
 
-const summarizePermissions = (permissions = [], t) => {
+const summarizePermissions = (permissions = [], groups, t) => {
   const expanded = preparePermissions(permissions)
   if (!expanded.length) return t('users.roles.permission_count', { count: 0 })
   if (expanded.length <= 3) {
-    return expanded.map((permission) => PERMISSION_LABELS[permission] || permission).join(', ')
+    const labels = new Map(groups.flatMap((group) => group.permissions).map(({ key, label }) => [key, label]))
+    return expanded.map((permission) => labels.get(permission) || permission).join(', ')
   }
   return t('users.roles.permission_count', { count: expanded.length })
 }
@@ -250,6 +257,11 @@ export default function Roles() {
 
   const roles = data?.roles || []
   const systemRoles = useMemo(() => roles.filter((role) => role.isSystem), [roles])
+
+  const groups = useMemo(() => [
+    ...CORE_GROUPS,
+    ...(data?.extensionPermissions || []).map(({ plugin, label, permissions }) => ({ key: plugin, label, permissions }))
+  ], [data])
 
   const [formState, setFormState] = useState({ mode: null, role: null })
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -332,10 +344,10 @@ export default function Roles() {
     if (!expanded.length) return []
 
     const permissionSet = new Set(expanded)
-    return Object.entries(PERMISSION_GROUPS)
-      .map(([groupKey, groupPermissions]) => ({
-        groupKey,
-        permissions: groupPermissions.filter((permission) => permissionSet.has(permission))
+    return groups
+      .map((group) => ({
+        ...group,
+        permissions: group.permissions.filter(({ key }) => permissionSet.has(key))
       }))
       .filter((group) => group.permissions.length > 0)
   }
@@ -366,6 +378,7 @@ export default function Roles() {
           mode={formState.mode}
           initialRole={formState.role}
           systemRoles={systemRoles}
+          groups={groups}
           onCancel={handleCancel}
           onSubmit={handleSaveRole}
           isSubmitting={isSubmitting}
@@ -402,7 +415,7 @@ export default function Roles() {
               {roles.map((role) => {
                 const isExpanded = expandedRoleIds.has(role.id)
                 const groupedPermissions = groupPermissions(role.permissions)
-                const permissionsSummary = summarizePermissions(role.permissions, t)
+                const permissionsSummary = summarizePermissions(role.permissions, groups, t)
                 return (
                   <>
                     <tr key={role.id}>
@@ -472,14 +485,12 @@ export default function Roles() {
                           {groupedPermissions.length ? (
                             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                               {groupedPermissions.map((group) => (
-                                <div key={group.groupKey}>
+                                <div key={group.key}>
                                   <p className="text-xs font-semibold text-gray-700">
-                                    {PERMISSION_GROUP_LABELS[group.groupKey] || group.groupKey}
+                                    {group.label}
                                   </p>
                                   <p className="mt-1 text-xs text-gray-500">
-                                    {group.permissions
-                                      .map((permission) => PERMISSION_LABELS[permission] || permission)
-                                      .join(', ')}
+                                    {group.permissions.map(({ label }) => label).join(', ')}
                                   </p>
                                 </div>
                               ))}

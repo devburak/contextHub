@@ -52,7 +52,7 @@ describe('plugin host', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 9
+      apiRevision: 10
     })
     expect(result.registry.inventory()).toEqual([
       expect.objectContaining({ name: 'dummy', routePrefix: '/api/dummy' })
@@ -120,7 +120,7 @@ describe('plugin host', () => {
       code: 'PLUGIN_CORE_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ apiRevision: 10 }), {
+      validatePluginManifest(validManifest({ apiRevision: 11 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
@@ -245,7 +245,7 @@ describe('plugin host', () => {
       }
     })
 
-    expect(context.revision).toBe(9)
+    expect(context.revision).toBe(10)
     expect(Object.isFrozen(context.sources)).toBe(true)
     expect(context.sources).toEqual({
       getContentSnapshot: expect.any(Function),
@@ -344,5 +344,16 @@ describe('plugin host', () => {
     expect(() => validatePluginManifest(validManifest({
       capabilities: ['tenant.raw-database']
     }), { coreVersion: '0.1.0' })).toThrow('unsupported plugin capability')
+  })
+
+  it.each([
+    [{ permissionGroup: { label: 'Test', permissions: { 'other.read': 'Read' } } }, /undeclared permission: other.read/],
+    [{ permissionGroup: { permissions: { 'test.read': 'Read' } } }, /permissionGroup.label is required/],
+    [{ rolePermissions: { nobody: ['test.read'] } }, /not a system role: nobody/],
+    [{ rolePermissions: { admin: ['tenants:manage'] } }, /undeclared permission: tenants:manage/],
+    [{ roles: [{ key: 'tester', name: 'Tester', description: 'Tests', baseRole: 'owner', permissions: [] }] }, /cannot be based on the owner role/],
+    [{ roles: [{ key: 'tester', name: 'Tester', description: 'Tests', baseRole: 'viewer', permissions: ['content:manage'] }] }, /undeclared permission: content:manage/],
+  ])('refuses role declarations that reach beyond the plugin: %o', (overrides, message) => {
+    expect(() => validatePluginManifest(validManifest(overrides), { coreVersion: '0.1.0' })).toThrow(message)
   })
 })
