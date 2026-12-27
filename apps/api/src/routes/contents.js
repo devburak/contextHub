@@ -6,7 +6,7 @@ const {
 const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
 const contentMarkdown = require('../services/contentMarkdown/queue')
-const { allowEdgeCache } = require('../lib/edgeCache')
+const { allowEdgeCache, skipPurgeForUnpublishedSave } = require('../lib/edgeCache')
 const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission')
 
 // Adds the address of the public Markdown file, so a front end can announce it.
@@ -99,7 +99,8 @@ async function contentRoutes(fastify) {
           tenantId: request.tenantId,
           result
         })
-        allowEdgeCache(request, reply, result.items)
+        // Any other filter can match drafts, whose saves do not refresh the cache.
+        if (status === 'published') allowEdgeCache(request, reply, result.items)
         return reply.send(publicResult)
       }
       return reply.send(result)
@@ -145,6 +146,7 @@ async function contentRoutes(fastify) {
         featureFlags,
         draftsOnly: request.draftsOnly,
       })
+      skipPurgeForUnpublishedSave(request, [content.status])
       return reply.code(201).send({ content })
     } catch (error) {
       if (error.code === PUBLISH_PERMISSION_REQUIRED) return sendPublishPermissionRequired(reply)
@@ -300,6 +302,7 @@ async function contentRoutes(fastify) {
         payload: request.body || {},
         featureFlags,
         draftsOnly: request.draftsOnly,
+        onSaved: ({ previousStatus, status }) => skipPurgeForUnpublishedSave(request, [previousStatus, status]),
       })
       return reply.send({ content })
     } catch (error) {

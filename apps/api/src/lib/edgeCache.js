@@ -18,6 +18,12 @@ function allowEdgeCache(request, reply, items = []) {
   reply.header(EDGE_CACHE_HEADER, 'public');
 }
 
+// Keeps the cache when a content save touched nothing that is published. Both the
+// old and the new status are needed: taking an item offline must still purge.
+function skipPurgeForUnpublishedSave(request, statuses) {
+  request.skipEdgeCachePurge = statuses.every(edgeCachePurgeService.isUnpublishedStatus);
+}
+
 function schedulePurge(tenantId, log) {
   if (scheduledPurges.has(tenantId)) return;
   scheduledPurges.set(tenantId, setTimeout(() => {
@@ -34,8 +40,9 @@ async function purgeAfterContentChange(request, reply) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(request.method) || reply.statusCode >= 400) return;
   const route = request.routeOptions?.url || '';
   if (!CONTENT_ROUTE_PATTERN.test(route) || UNRELATED_ROUTE_PATTERN.test(route)) return;
+  if (request.skipEdgeCachePurge) return;
   if (!request.tenantId || !edgeCachePurgeService.isEnabled()) return;
   schedulePurge(String(request.tenantId), request.log);
 }
 
-module.exports = { EDGE_CACHE_HEADER, allowEdgeCache, purgeAfterContentChange };
+module.exports = { EDGE_CACHE_HEADER, allowEdgeCache, purgeAfterContentChange, skipPurgeForUnpublishedSave };
