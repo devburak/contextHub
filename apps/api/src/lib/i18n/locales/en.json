@@ -71,6 +71,7 @@
   "GalleryUpdateFailed": "The gallery could not be updated.",
   "HalfDaySyncFailed": "The half-day synchronisation could not be completed.",
   "InsufficientPermissions": "You do not have sufficient permissions for this action.",
+  "PublishPermissionRequired": "This API token may only prepare drafts. This action needs the publish permission.",
   "InternalServerError": "An unexpected server error occurred.",
   "InvalidApiKey": "The API key is invalid.",
   "InvalidData": "The submitted data is invalid.",

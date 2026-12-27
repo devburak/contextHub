@@ -12,6 +12,7 @@ const { emitDomainEvent } = require('../lib/domainEvents')
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger')
 const { sanitizeHtmlContent } = require('../utils/htmlSanitizer')
 const contentMarkdown = require('./contentMarkdown/queue')
+const { assertDraftWrite, createPublishPermissionError } = require('../lib/publishPermission')
 
 const ObjectId = mongoose.Types.ObjectId
 
@@ -342,7 +343,7 @@ function resolveStatusAndDates({ status, publishAt }, { allowScheduling = false 
   return payload
 }
 
-async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
+async function createContent({ tenantId, userId, payload, featureFlags = {}, draftsOnly = false }) {
   const {
     title,
     slug,
@@ -374,6 +375,7 @@ async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
 
   const allowScheduling = Boolean(featureFlags?.contentScheduling)
   const statusPayload = resolveStatusAndDates({ status, publishAt }, { allowScheduling })
+  assertDraftWrite(draftsOnly, status, statusPayload.status)
   const normalizedCustomFields = await normalizeCustomFieldsForTenant({ tenantId, customFields })
   const sanitizedHtml = sanitizeHtmlContent(html)
 
@@ -453,7 +455,7 @@ async function createContent({ tenantId, userId, payload, featureFlags = {} }) {
   return document.toObject()
 }
 
-async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {} }) {
+async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {}, draftsOnly = false }) {
   if (!ObjectId.isValid(contentId)) {
     throw new Error('Invalid content id')
   }
@@ -552,6 +554,7 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
     },
     { allowScheduling }
   )
+  assertDraftWrite(draftsOnly, existing.status, statusPayload.status)
 
   Object.assign(update, statusPayload)
 
@@ -568,13 +571,16 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
   const nextVersion = existing.version + 1
   update.version = nextVersion
 
+  // The status is part of the filter so that an item somebody publishes meanwhile
+  // is not changed with drafts only.
   const updated = await Content.findOneAndUpdate(
-    { _id: existing._id, tenantId },
+    { _id: existing._id, tenantId, ...(draftsOnly ? { status: existing.status } : {}) },
     { $set: update },
     { new: true }
   )
 
   if (!updated) {
+    if (draftsOnly) throw createPublishPermissionError()
     throw new Error('Content update failed')
   }
 

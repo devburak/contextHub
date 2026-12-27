@@ -12,6 +12,7 @@ const { createExtensionEntitlementFacade } = require('./extensionEntitlementFaca
 const { createExtensionSecretsFacade } = require('./extensionSecretsFacade');
 const { createExtensionRestoreFacade } = require('./extensionRestoreFacade');
 const { createExtensionIndexingFacade } = require('./extensionIndexingFacade');
+const { createExtensionApiTokenFacade } = require('./extensionApiTokenFacade');
 
 class ExtensionApiError extends Error {
   constructor(message, code = 'EXTENSION_API_ERROR') {
@@ -211,6 +212,9 @@ function createExtensionApi(options) {
   const secretsApi = createSecretsApi(secrets, manifest);
   if (manifest.capabilities.includes('tenant.sources.index')) {
     extension.indexing = options.indexing || createExtensionIndexingFacade();
+  }
+  if (manifest.capabilities.includes('tenant.api-tokens.issue')) {
+    extension.apiTokens = options.apiTokens || createExtensionApiTokenFacade();
   }
   if (secretsApi) {
     extension.secrets = secretsApi;

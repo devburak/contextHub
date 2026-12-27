@@ -6,6 +6,7 @@ const {
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
 const { sanitizeHtmlContent } = require('../utils/htmlSanitizer');
+const { assertDraftWrite } = require('../lib/publishPermission');
 
 const ObjectId = mongoose.Types.ObjectId;
 
@@ -723,7 +724,9 @@ async function listEntries({ tenantId, collectionKey, query }) {
   };
 }
 
-async function createEntry({ tenantId, collectionKey, payload, userId }) {
+async function createEntry({ tenantId, collectionKey, payload, userId, draftsOnly = false }) {
+  const status = payload.status || 'draft';
+  assertDraftWrite(draftsOnly, status);
   const collectionType = await getCollectionType({ tenantId, key: collectionKey });
 
   const { data, errors } = await normaliseAndValidateData({
@@ -743,7 +746,6 @@ async function createEntry({ tenantId, collectionKey, payload, userId }) {
     throwEntryValidationError(relationErrors);
   }
   const slug = await resolveSlug({ collectionType, tenantId, collectionKey, payload, data });
-  const status = payload.status || 'draft';
 
   const doc = await CollectionEntry.create({
     tenantId,
@@ -782,9 +784,13 @@ async function getEntry({ tenantId, collectionKey, entryId }) {
   return doc;
 }
 
-async function updateEntry({ tenantId, collectionKey, entryId, payload, userId }) {
+async function updateEntry({ tenantId, collectionKey, entryId, payload, userId, draftsOnly = false }) {
   const collectionType = await getCollectionType({ tenantId, key: collectionKey });
   const existing = await getEntry({ tenantId, collectionKey, entryId });
+  const status = payload.status || existing.status;
+  assertDraftWrite(draftsOnly, existing.status, status);
+  // Saving fails if somebody publishes the entry in the meantime.
+  if (draftsOnly) existing.$where = { status: existing.status };
 
   const mergedData = {
     ...(existing.data || {}),
@@ -807,7 +813,6 @@ async function updateEntry({ tenantId, collectionKey, entryId, payload, userId }
   if (relationErrors.length) {
     throwEntryValidationError(relationErrors);
   }
-  const status = payload.status || existing.status;
 
   const slug = await resolveSlug({
     collectionType,
