@@ -33,6 +33,27 @@ function assertSameEmail(user, email) {
   throw error;
 }
 
+// Only an owner may grant the owner role or change the membership of an owner.
+function assertOwnerOperator(operatorRole) {
+  if (operatorRole === ROLE_KEYS.OWNER) return;
+  const error = new Error('Only an owner can assign the owner role or change another owner');
+  error.code = 'OWNER_REQUIRED';
+  throw error;
+}
+
+async function assertOtherActiveOwner(userId, tenantId) {
+  const otherOwnerExists = await Membership.exists({
+    tenantId,
+    role: ROLE_KEYS.OWNER,
+    status: 'active',
+    userId: { $ne: userId }
+  });
+  if (otherOwnerExists) return;
+  const error = new Error('The last active owner cannot be changed');
+  error.code = 'LAST_OWNER';
+  throw error;
+}
+
 class UserService {
   async getUserById(userId, tenantId) {
     return await User.findOne({ _id: userId, tenantId }).select('-password');
@@ -300,28 +321,36 @@ class UserService {
     return user.toObject({ versionKey: false });
   }
 
-  async updateUserRole(userId, tenantId, roleKey) {
+  async updateUserRole(userId, tenantId, roleKey, operatorRole) {
     const resolvedRole = await roleService.resolveRole({ tenantId, roleKey });
 
     if (!resolvedRole) {
       throw new Error('Role not found');
     }
 
-    const membership = await Membership.findOneAndUpdate(
-      { userId, tenantId },
-      {
-        role: resolvedRole.key,
-        roleId: resolvedRole._id,
-        permissions: [],
-        updatedAt: new Date()
-      },
-      { new: true }
-    );
+    const membership = await Membership.findOne({ userId, tenantId });
+    if (!membership) {
+      return null;
+    }
+
+    const isOwner = membership.role === ROLE_KEYS.OWNER;
+    const becomesOwner = resolvedRole.key === ROLE_KEYS.OWNER;
+    if (isOwner || becomesOwner) {
+      assertOwnerOperator(operatorRole);
+    }
+    if (isOwner && !becomesOwner && membership.status === 'active') {
+      await assertOtherActiveOwner(userId, tenantId);
+    }
+
+    membership.role = resolvedRole.key;
+    membership.roleId = resolvedRole._id;
+    membership.permissions = [];
+    await membership.save();
 
     return membership;
   }
 
-  async toggleUserStatus(userId, tenantId) {
+  async toggleUserStatus(userId, tenantId, operatorRole) {
     const membership = await Membership.findOne({ userId, tenantId });
 
     if (!membership) {
@@ -330,18 +359,10 @@ class UserService {
 
     const nextStatus = membership.status === 'active' ? 'inactive' : 'active';
 
-    if (membership.role === ROLE_KEYS.OWNER && nextStatus !== 'active') {
-      const otherOwnerExists = await Membership.exists({
-        tenantId,
-        role: membership.role,
-        status: 'active',
-        userId: { $ne: userId }
-      });
-
-      if (!otherOwnerExists) {
-        const error = new Error('Son sahibi pasifleştiremezsiniz.');
-        error.code = 'LAST_OWNER';
-        throw error;
+    if (membership.role === ROLE_KEYS.OWNER) {
+      assertOwnerOperator(operatorRole);
+      if (nextStatus !== 'active') {
+        await assertOtherActiveOwner(userId, tenantId);
       }
     }
 
