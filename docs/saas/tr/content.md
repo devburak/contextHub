@@ -33,7 +33,7 @@ curl --get "https://api.ctxhub.net/api/contents" \
 
 **Sonucu site ziyaretçileri görecekse her zaman `status=published` gönderin.** Göndermezseniz API token ile yapılan liste ve slug istekleri taslak, zamanlanmış ve arşivlenmiş içerikleri de döndürür. Ayrıca listeler yalnızca tam olarak `status=published` ile istendiğinde ContextHub edge cache'inden sunulur; diğer listeler her seferinde API sunucusuna gider ve daha yavaştır. İkisi de bir istek birimi kullanır. Status'ü yalnızca taslaklara ihtiyaç duyan editör araçlarında boş bırakın.
 
-Filtreler arasında `search`, kategori/etiket ID veya isimleri, yayın tarih aralığı, pagination ve filterable custom field'lar bulunur.
+Filtreler arasında `search`, kategori/etiket ID veya isimleri, yayın tarih aralığı, pagination ve filterable custom field'lar bulunur. `search` büyük/küçük harf ayırmaz; `istanbul` araması `İstanbul` ve `ISTANBUL` yazımlarını, `ışık` araması `IŞIK` yazımını da bulur.
 
 Liste yanıtı `{ items, pagination }` biçimindedir. `pagination`, `page`, `limit`, `total` ve `pages` alanlarını içerir. Kayıtlar önce `publishedAt`, aynı tarih için `_id` azalan sırada döner.
 
