@@ -92,6 +92,7 @@ async function createPlacement({ tenantId, data, userId }) {
 
   const placement = new PlacementDefinition({
     ...data,
+    experiences: mergeExperiences([], data.experiences, userId),
     tenantId,
     createdBy: userId,
     updatedBy: userId
@@ -105,6 +106,36 @@ async function createPlacement({ tenantId, data, userId }) {
     userId
   });
   return placement;
+}
+
+/**
+ * Collected events point at the id of an experience, so a saved experience must
+ * keep its id. An id that is not in this placement is dropped and replaced.
+ */
+function mergeExperiences(current, incoming = [], userId) {
+  const saved = new Map(
+    current.map((experience) => {
+      const value = typeof experience.toObject === 'function' ? experience.toObject() : experience;
+      return [formatId(value._id), value];
+    })
+  );
+
+  return incoming.map(({ _id, ...data }) => {
+    const previous = saved.get(_id);
+    if (!previous) {
+      return { ...data, createdBy: userId, updatedBy: userId };
+    }
+    saved.delete(_id); // a copied row must not share the id
+    return {
+      ...data,
+      _id: previous._id,
+      stats: previous.stats,
+      createdAt: previous.createdAt,
+      createdBy: previous.createdBy,
+      updatedAt: new Date(),
+      updatedBy: userId
+    };
+  });
 }
 
 /**
@@ -127,6 +158,10 @@ async function updatePlacement({ tenantId, placementId, data, userId }) {
     if (existing) {
       throw new Error('Bu slug zaten kullanımda');
     }
+  }
+
+  if (data.experiences) {
+    data = { ...data, experiences: mergeExperiences(placement.experiences, data.experiences, userId) };
   }
 
   Object.assign(placement, {
@@ -323,7 +358,7 @@ async function addExperience({ tenantId, placementId, experience, userId }) {
     throw new Error('Placement bulunamadı');
   }
 
-  placement.experiences.push(experience);
+  placement.experiences.push({ ...experience, _id: undefined });
   placement.updatedBy = userId;
   placement.updatedAt = new Date();
 
@@ -355,7 +390,7 @@ async function updateExperience({ tenantId, placementId, experienceId, data, use
     throw new Error('Experience bulunamadı');
   }
 
-  Object.assign(experience, data);
+  Object.assign(experience, { ...data, _id: experience._id });
   placement.updatedBy = userId;
   placement.updatedAt = new Date();
 
@@ -510,6 +545,7 @@ async function getConversionFunnel({ tenantId, placementId, experienceId, dateRa
 module.exports = {
   createPlacement,
   updatePlacement,
+  mergeExperiences,
   getPlacementById,
   getPlacementBySlug,
   listPlacements,

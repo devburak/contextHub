@@ -10,7 +10,8 @@ const {
   decisionContextSchema,
   trackEventSchema,
   batchTrackSchema,
-  experienceSchema
+  experienceSchema,
+  parsePartial
 } = require('../services/placementValidation');
 
 const looseObjectSchema = {
@@ -194,7 +195,7 @@ async function placementRoutes(fastify) {
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     try {
-      const data = updatePlacementSchema.parse(request.body);
+      const data = parsePartial(updatePlacementSchema, request.body);
       
       const placement = await placementService.updatePlacement({
         tenantId: request.tenantId,
@@ -310,7 +311,7 @@ async function placementRoutes(fastify) {
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     try {
-      const experienceData = experienceSchema.partial().parse(request.body);
+      const experienceData = parsePartial(experienceSchema.partial(), request.body);
       
       const experience = await placementService.updateExperience({
         tenantId: request.tenantId,

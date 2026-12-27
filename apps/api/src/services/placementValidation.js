@@ -94,6 +94,7 @@ const cookieRuleSchema = z.object({
 
 // Conversion Goal Schema
 const conversionGoalSchema = z.object({
+  name: z.string().optional(),
   type: z.enum(['formSubmit', 'ctaClick', 'linkClick', 'timeOnPage', 'scrollDepth', 'custom']),
   value: z.number().default(1),
   eventName: z.string().optional(),
@@ -133,6 +134,7 @@ const rulesSchema = z.object({
 
 // Experience Schema
 const experienceSchema = z.object({
+  _id: z.string().optional(), // keeps the identity of a saved experience
   name: z.string().min(1, 'Experience adı gerekli'),
   description: z.string().optional(),
   status: z.enum(['draft', 'active', 'paused', 'archived']).default('draft'),
@@ -199,6 +201,15 @@ const createPlacementSchema = z.object({
 const updatePlacementSchema = createPlacementSchema.partial().extend({
   status: z.enum(['active', 'paused', 'archived']).optional()
 });
+
+/**
+ * A partial schema still fills in the defaults of absent fields, which would
+ * reset saved values. Keep only what the caller sent.
+ */
+function parsePartial(schema, body) {
+  const parsed = schema.parse(body);
+  return Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.hasOwn(body, key)));
+}
 
 // Query Schema
 const placementListQuerySchema = z.object({
@@ -286,6 +297,7 @@ const statsQuerySchema = z.object({
 });
 
 module.exports = {
+  parsePartial,
   createPlacementSchema,
   updatePlacementSchema,
   placementListQuerySchema,
