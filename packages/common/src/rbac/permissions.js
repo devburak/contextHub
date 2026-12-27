@@ -133,6 +133,9 @@ const MANAGE_IMPLIED_PERMISSIONS = Object.freeze({
   ]
 });
 
+// Managing goes beyond the listed permissions here, so holding those does not imply it.
+const EXPLICIT_MANAGE_PERMISSIONS = new Set([PERMISSIONS.BILLING_MANAGE]);
+
 const expandPermissions = (permissions = []) => {
   const set = new Set(permissions.filter(Boolean));
 
@@ -142,6 +145,7 @@ const expandPermissions = (permissions = []) => {
   }
 
   for (const [managePermission, impliedPermissions] of Object.entries(MANAGE_IMPLIED_PERMISSIONS)) {
+    if (EXPLICIT_MANAGE_PERMISSIONS.has(managePermission)) continue;
     if (impliedPermissions.every((permission) => set.has(permission))) {
       set.add(managePermission);
     }
@@ -216,7 +220,7 @@ const PERMISSION_GROUPS = Object.freeze({
     PERMISSIONS.TENANTS_UPDATE,
     PERMISSIONS.TENANTS_DELETE
   ],
-  BILLING: [PERMISSIONS.BILLING_VIEW],
+  BILLING: [PERMISSIONS.BILLING_VIEW, PERMISSIONS.BILLING_MANAGE],
   CONTENT: [
     PERMISSIONS.CONTENT_VIEW,
     PERMISSIONS.CONTENT_CREATE,
