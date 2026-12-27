@@ -5,7 +5,9 @@
  */
 const READ_PUBLISHED = 'published:read';
 const SUBMIT_FORMS = 'forms:submit';
-const CORE_USES = Object.freeze([READ_PUBLISHED, SUBMIT_FORMS]);
+// Apart from published:read, because the library also holds images of unpublished items.
+const LIST_IMAGES = 'media:list';
+const CORE_USES = Object.freeze([READ_PUBLISHED, SUBMIT_FORMS, LIST_IMAGES]);
 
 // Such a route must answer with published items only when `readsPublishedOnly` is true.
 const PUBLISHED_READ = Object.freeze({ tokenUse: READ_PUBLISHED });
@@ -28,6 +30,7 @@ function assertPublished(request, item) {
 
 module.exports = {
   CORE_USES,
+  LIST_IMAGES,
   PUBLISHED_READ,
   READ_PUBLISHED,
   SUBMIT_FORMS,

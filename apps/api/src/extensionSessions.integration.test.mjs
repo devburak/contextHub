@@ -249,6 +249,46 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       expect(await grantable('admin')).toEqual([]);
     });
 
+    it('lists public images only, and only with that use', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session })).result;
+      const list = async (query = '') => {
+        const response = await get(token, `/media${query}`);
+        return { status: response.statusCode, body: response.json() };
+      };
+      const make = (name, extra = {}, tenant = tenants[0]) => common.Media.create({
+        tenantId: tenant._id, tenantSlug: tenant.slug, key: `k/${name}`, bucket: 'b', folder: 'k', url: `https://media.example.test/${name}`,
+        fileName: name, originalName: name, mimeType: 'image/png', checksum: 'c', createdBy: tenants[0]._id, ...extra,
+      });
+      await make('sea.png', { altText: 'Mavi deniz', width: 10, height: 5, variants: [{ name: 'small', key: 'k/s', url: 'https://media.example.test/s', width: 2, height: 1, checksum: 'c' }] });
+      await make('hill.png');
+      await make('hidden.png', { isPublic: false });
+      await make('old.png', { status: 'archived' });
+      await make('report.pdf', { mimeType: 'application/pdf' });
+      await make('foreign.png', {}, tenants[1]);
+
+      expect((await list()).status).toBe(403);
+      await site('setUses', { session, uses: ['media:list'] });
+      const names = async (query) => (await list(query)).body.items.map(({ originalName }) => originalName).sort();
+      expect(await names()).toEqual(['hill.png', 'sea.png']);
+      expect(await names('?status=archived&mimeType=application/pdf')).toEqual(['hill.png', 'sea.png']);
+      const { items: [found], pagination } = (await list('?search=deniz&limit=1')).body;
+      expect(found).toEqual({
+        _id: expect.any(String), url: 'https://media.example.test/sea.png', originalName: 'sea.png', altText: 'Mavi deniz', width: 10, height: 5, mimeType: 'image/png',
+        variants: [{ name: 'small', url: 'https://media.example.test/s', width: 2, height: 1 }],
+      });
+      expect(pagination).toEqual({ page: 1, limit: 1, hasMore: false });
+      expect((await get(token, `/media/${found._id}`, { method: 'PATCH', payload: { altText: 'x' } })).statusCode).toBe(403);
+    });
+
+    it('lets nobody without access to the library open it for a website', async () => {
+      const { permissions } = await common.Role.findOne({ tenantId: null, key: 'admin' });
+      await common.Role.create({ tenantId: tenants[0]._id, key: 'no-media', name: 'No media', level: 30, permissions: [...permissions.filter((name) => !name.startsWith('media:')), 'studio.publish'] });
+      const { reference: session } = await open(await signIn('no-media'));
+      expect(await site('issue', { session, uses: ['media:list'] })).toEqual({ code: 'EXTENSION_SITE_TOKEN_USE_NOT_HELD' });
+      expect((await site('issue', { session })).result.uses).toEqual(['published:read']);
+    });
+
     it('limits forms by the visitor that a website names, and believes no other token', async () => {
       const { reference: session } = await open(await signIn('owner'));
       const { token } = (await site('issue', { session, uses: ['forms:submit'] })).result;

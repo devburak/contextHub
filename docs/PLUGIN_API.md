@@ -251,6 +251,11 @@ const session = await context.sessions.read(reference, { grantable: ['other-plug
 session.tenants[0].grantable // kisinin sahip oldugu izinler; yuklu olmayan plugin'inki cikmaz
 ```
 
+Ayni revision site token'larina `media:list` kullanimini ekler: `GET /api/media` bu
+token'a yalniz aktif ve herkese acik gorselleri, saklama bilgisi olmadan dondurur. Medya
+kutuphanesinde yayinlanmamis iceriklerin gorselleri de bulundugu icin `published:read`
+bunu kapsamaz. Veren kiside `media:view` izni olmalidir.
+
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel
 katkilarini ve bunlarin fail-fast kontrolunu ekler. Hosted composition
