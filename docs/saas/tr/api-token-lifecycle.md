@@ -31,7 +31,7 @@ Dönen token'ı hemen secret manager'a kaydedin. ContextHub SHA-256 hash saklar 
 
 `lastUsedAt` kullanım sırasında Redis'te tutulur ve yaklaşık 5 dakikada bir veritabanına aktarılır. Bu nedenle envanterdeki zaman birkaç dakika geriden gelebilir; token iptalinin uygulanması bu alana bağlı değildir.
 
-`expiresInDays: 0` süresiz token oluşturur. Sonlu süre kullanıp sona ermeden alarm üretmeyi tercih edin. Token adı ve scope'ları `PUT /api/api-tokens/:tokenId` ile güncellenebilir; rol ve expiry oluşturma anında sabittir.
+`expiresInDays: 0` süresiz token oluşturur. Token yalnız kendi süresine bağlıdır; oluşturan kişinin e-posta doğrulamasını yenilememesi token'ı durdurmaz, hesabının kapatılması veya askıya alınması durdurur. Sonlu süre kullanıp sona ermeden alarm üretmeyi tercih edin. Token adı ve scope'ları `PUT /api/api-tokens/:tokenId` ile güncellenebilir; rol ve expiry oluşturma anında sabittir.
 
 ## Kesintisiz rotation
 
