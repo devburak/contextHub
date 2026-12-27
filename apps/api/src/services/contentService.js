@@ -455,7 +455,8 @@ async function createContent({ tenantId, userId, payload, featureFlags = {}, dra
   return document.toObject()
 }
 
-async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {}, draftsOnly = false }) {
+// `onSaved` receives the status before and after a successful update.
+async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {}, draftsOnly = false, onSaved }) {
   if (!ObjectId.isValid(contentId)) {
     throw new Error('Invalid content id')
   }
@@ -650,6 +651,7 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
     console.error('[domainEvents] Failed to emit event', error)
   }
 
+  onSaved?.({ previousStatus: existing.status, status: updated.status })
   return updated.toObject()
 }
 

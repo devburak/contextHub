@@ -94,6 +94,22 @@ describe('edge cache purge of a domain event batch', () => {
     else delete mongoose.connection.db
   })
 
+  it.each([
+    ['content.created', 'draft', false], ['content.updated', 'draft', false],
+    ['content.updated', 'scheduled', false], ['content.updated', 'archived', false],
+    ['content.created', 'published', true], ['content.updated', 'published', true],
+    ['content.updated', undefined, true], ['content.published', 'published', true],
+    ['content.unpublished', 'draft', true], ['content.unpublished', 'archived', true],
+    ['content.deleted', 'draft', true], ['menu.updated', 'draft', true],
+  ])('after %s with status %s purges: %s', async (type, status, purges) => {
+    useEvents([event('e1', { type, payload: { status } })])
+
+    await processDomainEventsBatch()
+
+    expect(purgedTenants()).toEqual(purges ? [['tenant-1']] : [])
+    expect(events.rows[0].status).toBe('skipped')
+  })
+
   it('purges an event once when two workers read it together', async () => {
     useEvents([event('e1')])
 
