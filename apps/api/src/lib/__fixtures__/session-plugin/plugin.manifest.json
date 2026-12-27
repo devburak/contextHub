@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "name": "studio",
+  "version": "0.1.0",
+  "coreVersionRange": ">=0.1.0 <0.2.0",
+  "apiVersion": 1,
+  "apiRevision": 10,
+  "adminApiVersion": 1,
+  "adminApiRevision": 1,
+  "eventSchemaVersion": 1,
+  "routePrefix": "/api/plugins/studio",
+  "permissions": ["studio.view", "studio.publish"],
+  "permissionGroup": {
+    "label": "Studio",
+    "permissions": { "studio.view": "View the studio", "studio.publish": "Publish from the studio" }
+  },
+  "rolePermissions": { "admin": ["studio.view", "studio.publish"], "editor": ["studio.view"] },
+  "roles": [
+    {
+      "key": "studio-designer",
+      "name": "Studio designer",
+      "description": "Works in the studio and only reads content.",
+      "baseRole": "viewer",
+      "permissions": ["studio.view"]
+    }
+  ],
+  "capabilities": ["user.sessions.read"],
+  "entrypoints": { "api": "./index.mjs" }
+}

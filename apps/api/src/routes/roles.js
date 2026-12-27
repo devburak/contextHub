@@ -37,6 +37,24 @@ async function roleRoutes(fastify) {
                   isSystem: { type: 'boolean' }
                 }
               }
+            },
+            // Permissions of plugins that can be given to a role.
+            extensionPermissions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  plugin: { type: 'string' },
+                  label: { type: 'string' },
+                  permissions: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: { key: { type: 'string' }, label: { type: 'string' } }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -45,7 +63,7 @@ async function roleRoutes(fastify) {
   }, async function(request, reply) {
     try {
       const roles = await roleService.listRoles(request.tenantId);
-      return reply.send({ roles });
+      return reply.send({ roles, extensionPermissions: roleService.listExtensionPermissionGroups() });
     } catch (error) {
       request.log.error({ err: error }, 'Failed to list roles');
       return reply.code(500).send({ error: 'Internal Server Error', message: error.message });

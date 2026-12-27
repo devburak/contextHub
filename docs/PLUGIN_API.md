@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `9`
+- API revision: `10`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -72,6 +72,7 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   settings,
   secrets, // only with tenant.secrets.manage
   apiTokens, // only with tenant.api-tokens.issue
+  sessions, // only with user.sessions.read, only in the API process
   log,
 }
 ```
@@ -182,6 +183,34 @@ token listesinde gorunur ve oradan silinir.
 Yayinlama yetkisi olmayan (`canPublish: false`) token, yazma route'larina varsayilan
 olarak erisemez. Ziyaretcinin gordugu hicbir seyi degistirmeyen bir plugin route'u
 bunu Fastify route config'inde bildirir: `config: { allowsDraftWrites: true }`.
+
+API revision 10, `user.sessions.read` capability'si ile `context.sessions` facade'ini
+ekler. Plugin bununla panel oturumunu kendi sunucusuna tasir:
+
+```js
+app.post('/open', { preHandler: context.sessions.guard }, async (request) => {
+  const { reference, tenantId } = context.sessions.open(request)
+})
+const session = await context.sessions.read(reference, { tenantId })
+// null | { user, expiresAt, tenants: [{ id, name, slug, plan, permissions, writable }] }
+```
+
+`guard`, aktif tenant'i ne olursa olsun giris yapmis her kullaniciyi kabul eder.
+`reference` imzalidir ve panel API'sinde oturum yerine gecmez. Tenant degistirince
+bozulmaz; cikis, hesabin kapanmasi veya panel oturumunun suresinin dolmasiyla `read`
+`null` doner. `permissions` yalniz plugin'in kendi manifest izinlerini tasir ve her
+cagrida guncel rolden okunur.
+
+Ayni revision'da manifest su istege bagli alanlari alir:
+
+- `permissionGroup`: `{ label, permissions: { izin: etiket } }`. Izinler panelin Roller
+  sayfasinda bu adla gorunur ve ozel rollere verilebilir.
+- `rolePermissions`: `{ admin: [...], editor: [...] }`. Plugin yukluyken sistem rollerine
+  eklenir; ozel roller degismez.
+- `roles`: `[{ key, name, description, baseRole, permissions }]`. Yeni bir sistem rolu.
+  `baseRole` rolunun seviyesini ve izinlerini alir, `owner` olamaz.
+
+Bu alanlar yalniz `permissions` icinde bildirilen izinleri kullanabilir.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

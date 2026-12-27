@@ -139,6 +139,8 @@ function issueSessionToken(fastify, {
   role = null,
   roleId = null,
   permissions = [],
+  // Stays the same when the token is renewed or the tenant is switched.
+  sid = crypto.randomBytes(16).toString('hex'),
   authAt = Math.floor(Date.now() / 1000),
   primaryAuth,
   mfaAt,
@@ -154,6 +156,7 @@ function issueSessionToken(fastify, {
     tenantId,
     permissions,
     jti,
+    sid,
     csrf: csrfToken,
     authAt,
     ...(primaryAuth ? { primaryAuth } : {}),
