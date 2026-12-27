@@ -8,7 +8,7 @@
     "en": "Build secure, cache-aware applications with the managed ContextHub service at ctxhub.net.",
     "tr": "ctxhub.net üzerindeki yönetilen ContextHub servisiyle güvenli ve cache uyumlu uygulamalar geliştirin."
   },
-  "version": "2026.12.26.1",
+  "version": "2026.12.27.1",
   "updatedAt": "2026-12-26",
   "defaultSlug": "overview",
   "defaultLocale": "en",
@@ -448,6 +448,16 @@
       "audience": { "en": ["product", "platform"], "tr": ["ürün", "platform"] },
       "order": 125,
       "tags": ["saas", "commercial", "plugins", "support"]
+    },
+    {
+      "slug": "connect-ai-assistants",
+      "files": { "en": "en/connect-ai-assistants.md", "tr": "tr/connect-ai-assistants.md" },
+      "title": { "en": "Connect an assistant to your site", "tr": "Asistanı sitenize bağlayın" },
+      "description": { "en": "Connect Claude, ChatGPT, or another MCP assistant, choose what it may do, and end the connection.", "tr": "Claude, ChatGPT veya başka bir MCP asistanını bağlayın, ne yapabileceğini seçin ve bağlantıyı kesin." },
+      "category": { "en": "AI integration", "tr": "AI entegrasyonu" },
+      "audience": { "en": ["owner", "product", "ai"], "tr": ["owner", "ürün", "ai"] },
+      "order": 128,
+      "tags": ["mcp", "claude", "chatgpt", "assistant", "oauth", "connector"]
     },
     {
       "slug": "ai-mcp",

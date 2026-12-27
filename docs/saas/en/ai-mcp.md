@@ -20,7 +20,13 @@ Use checksums to avoid re-embedding unchanged pages. Store slug, heading, versio
 - Refuse requests for secrets, private provider configuration, or cross-tenant data.
 - State when capability availability must be confirmed with ContextHub.
 
-## Suggested MCP tools
+## Documentation MCP tools
+
+The documentation tools are also available on a ready server, without signing in:
+
+```text
+https://mcp.ctxhub.net/docs/mcp
+```
 
 | Tool | Purpose |
 | --- | --- |
@@ -29,7 +35,7 @@ Use checksums to avoid re-embedding unchanged pages. Store slug, heading, versio
 | `search_docs` | Return ranked English excerpts with heading citations |
 | `get_example_prompts` | Return the reviewed English prompt library |
 
-Validate slugs against the catalog, cap response sizes, apply rate limits, and keep the public documentation server read-only. Private tenant content requires a separate authenticated and tenant-scoped tool surface.
+If you run your own documentation server, validate slugs against the catalog, cap response sizes, apply rate limits, and keep the public documentation server read-only. For the content of your own site use the separate server that requires signing in: [Connect an assistant to your site](./connect-ai-assistants.md).
 
 ## Evaluation
 
