@@ -20,6 +20,9 @@ const CACHE_INVALIDATING_EVENT_TYPES = new Set([
   'collection.entry.created',
   'collection.entry.updated',
   'collection.entry.deleted',
+  'gallery.created',
+  'gallery.updated',
+  'gallery.deleted',
 ]);
 
 const UNPUBLISHED_STATUSES = new Set(['draft', 'scheduled', 'archived']);

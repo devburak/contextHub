@@ -222,6 +222,22 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       expect(await statuses('/categories', '/tags', '/tenant/info', '/tenant/brand')).toEqual([200, 200, 200, 200]);
     });
 
+    it('lists active collections only', async () => {
+      const make = (key, status, tenant = tenants[0]) => common.CollectionType.create({
+        tenantId: tenant._id, key, status, name: { en: key }, fields: [{ key: 'title', type: 'string', label: { en: 'Title' } }],
+      });
+      await Promise.all([make('rooms', 'active'), make('old-rooms', 'archived'), make('others', 'active', tenants[1])]);
+      const { reference: session } = await open(await signIn('admin'));
+      const { token } = (await site('issue', { session })).result;
+      for (const url of ['/collections', '/collections?status=archived']) {
+        const response = await get(token, url);
+        expect(response.statusCode).toBe(200);
+        expect(response.json().collections.map(({ key, fields }) => [key, fields[0].key])).toEqual([['rooms', 'title']]);
+      }
+      expect((await get(token, '/collections/rooms/entries')).statusCode).toBe(403);
+      expect((await get(token, '/collections', { method: 'POST', payload: { key: 'x' } })).statusCode).toBe(403);
+    });
+
     it('is closed to every route that has not opted in', async () => {
       const { live } = await items();
       const { reference: session } = await open(await signIn('owner'));

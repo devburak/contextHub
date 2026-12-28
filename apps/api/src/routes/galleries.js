@@ -166,7 +166,8 @@ async function galleryRoutes(fastify) {
     try {
       await galleryService.deleteGallery({
         tenantId: request.tenantId,
-        galleryId: request.params.id
+        galleryId: request.params.id,
+        userId: request.user?._id
       });
       return reply.send({ success: true });
     } catch (error) {

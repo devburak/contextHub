@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import galleryService from './galleryService.js';
-import { Gallery, Media } from '@contexthub/common';
+import { Gallery, Media, mongoose } from '@contexthub/common';
 
 const galleryId = '64b000000000000000000001';
 const mediaId = '64b000000000000000000002';
@@ -20,9 +20,25 @@ function mockGalleryList(docs) {
   return query;
 }
 
+/** Collects the domain events in place of the database. */
+function recordEvents() {
+  const events = [];
+  const collection = (name) => ({
+    findOneAndUpdate: async () => ({ sequence: 1 }),
+    insertOne: async (event) => { if (name === 'DomainEvents') events.push(event); }
+  });
+  const original = Object.getOwnPropertyDescriptor(mongoose.connection, 'db');
+  Object.defineProperty(mongoose.connection, 'db', { value: { collection }, configurable: true, writable: true });
+  restoreDb = () => (original ? Object.defineProperty(mongoose.connection, 'db', original) : delete mongoose.connection.db);
+  return events;
+}
+let restoreDb;
+
 describe('galleryService', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    restoreDb?.();
+    restoreDb = undefined;
   });
 
   it('serializes an empty gallery with a stable id so it can be selected for editing', async () => {
@@ -179,7 +195,23 @@ describe('galleryService', () => {
     expect(Gallery.find).not.toHaveBeenCalled();
   });
 
+  it('announces a change with the status, so that caches and webhooks follow it', async () => {
+    const events = recordEvents();
+    const before = { _id: galleryId, tenantId, title: 'Kareler', status: 'published', items: [], linkedContentIds: [] };
+    vi.spyOn(Gallery, 'findOneAndUpdate').mockReturnValue({ lean: () => Promise.resolve(before) });
+    vi.spyOn(Gallery, 'findOne').mockReturnValue({ lean: () => Promise.resolve({ ...before, status: 'draft' }) });
+
+    await galleryService.updateGallery({ tenantId, galleryId, userId: contentId, payload: { status: 'draft' } });
+
+    expect(events).toEqual([expect.objectContaining({
+      tenantId, type: 'gallery.updated',
+      payload: { galleryId, title: 'Kareler', status: 'draft' },
+      metadata: expect.objectContaining({ triggeredBy: 'user', userId: contentId })
+    })]);
+  });
+
   it('deletes a draft gallery without deleting media records', async () => {
+    const events = recordEvents();
     vi.spyOn(Gallery, 'findOne').mockReturnValue({
       select: () => ({
         lean: () => Promise.resolve({ _id: galleryId, status: 'draft' })
@@ -190,6 +222,7 @@ describe('galleryService', () => {
     await expect(galleryService.deleteGallery({ tenantId, galleryId })).resolves.toEqual({ success: true });
 
     expect(deleteGallerySpy).toHaveBeenCalledWith({ _id: galleryId, tenantId, status: 'draft' });
+    expect(events.map(({ type }) => type)).toEqual(['gallery.deleted']);
   });
 
   it('rejects deletion while a gallery is published', async () => {

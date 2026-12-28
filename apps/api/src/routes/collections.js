@@ -22,6 +22,7 @@ const {
   entryListQuerySchema
 } = require('../services/collectionValidation');
 
+const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
 const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission');
 
 const dataLabelsSchema = {
@@ -102,6 +103,7 @@ async function collectionRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
 
   fastify.get('/collections', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -115,7 +117,7 @@ async function collectionRoutes(fastify) {
     try {
       const collections = await listCollectionTypes({
         tenantId: request.tenantId,
-        status: request.query.status
+        status: readsPublishedOnly(request) ? 'active' : request.query.status
       });
       return reply.send({ collections });
     } catch (error) {

@@ -1,12 +1,30 @@
 const { Gallery, Media } = require('@contexthub/common');
 const mongoose = require('mongoose');
 const contentMarkdown = require('./contentMarkdown/queue');
+const { emitDomainEvent } = require('../lib/domainEvents');
+const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
 
 const ObjectId = mongoose.Types.ObjectId;
 
 function linkedContentsChanged(tenantId, ...galleries) {
   const ids = galleries.flatMap((gallery) => gallery?.linkedContentIds || []);
   if (ids.length) contentMarkdown.relatedChanged(tenantId, { _id: { $in: ids } });
+}
+
+async function emitGalleryEvent(tenantId, type, gallery, userId) {
+  const metadata = {
+    triggeredBy: userId ? 'user' : 'system',
+    source: 'admin-ui',
+    ...(userId ? { userId: userId.toString() } : {})
+  };
+  const payload = { galleryId: gallery._id.toString(), title: gallery.title, status: gallery.status };
+
+  try {
+    const eventId = await emitDomainEvent(tenantId, type, payload, metadata);
+    if (eventId) triggerWebhooksForTenant(tenantId);
+  } catch (error) {
+    console.error('[galleryService] Failed to emit domain event', { tenantId, type, error });
+  }
 }
 
 function normaliseObjectId(value) {
@@ -181,6 +199,7 @@ class GalleryService {
       updatedBy: normaliseObjectId(userId)
     });
     linkedContentsChanged(tenantId, doc);
+    await emitGalleryEvent(tenantId, 'gallery.created', doc, userId);
 
     return this.getGallery({ tenantId, galleryId: doc._id });
   }
@@ -232,16 +251,17 @@ class GalleryService {
 
     const result = await Gallery.findOne({ _id: galleryId, tenantId }).lean();
     linkedContentsChanged(tenantId, previous, result);
+    if (result) await emitGalleryEvent(tenantId, 'gallery.updated', result, userId);
     return attachMediaData(result);
   }
 
-  async deleteGallery({ tenantId, galleryId }) {
+  async deleteGallery({ tenantId, galleryId, userId }) {
     if (!ObjectId.isValid(galleryId)) {
       throw new Error('Invalid gallery id');
     }
 
     const gallery = await Gallery.findOne({ _id: galleryId, tenantId })
-      .select({ status: 1 })
+      .select({ status: 1, title: 1 })
       .lean();
 
     if (!gallery) {
@@ -259,6 +279,7 @@ class GalleryService {
     }
 
     await Gallery.deleteOne({ _id: galleryId, tenantId, status: 'draft' });
+    await emitGalleryEvent(tenantId, 'gallery.deleted', gallery, userId);
     return { success: true };
   }
 
