@@ -5,6 +5,9 @@ import { v4 as uuidv4 } from 'uuid';
  * Client-side event tracking with batching and offline queue
  */
 
+const MAX_BATCH_SIZE = 100;
+const MAX_QUEUE_SIZE = 500;
+
 class PlacementTracker {
   constructor(options = {}) {
     this.apiUrl = options.apiUrl || '/api/public/placements';
@@ -104,6 +107,20 @@ class PlacementTracker {
   }
 
   /**
+   * Context every decision request needs
+   */
+  getDecisionContext(context = {}) {
+    return {
+      sessionId: this.sessionId,
+      ...(this.userKey ? { userKey: this.userKey } : {}),
+      ...context,
+      path: window.location.pathname,
+      referrer: document.referrer,
+      ...this.getDeviceInfo()
+    };
+  }
+
+  /**
    * Track an event
    */
   track({ type, placementId, experienceId, context = {}, ...eventFields }) {
@@ -117,7 +134,7 @@ class PlacementTracker {
       placementId,
       experienceId,
       sessionId: this.sessionId,
-      userKey: this.userKey,
+      userKey: this.userKey || undefined, // the API rejects null
       timestamp: new Date().toISOString(),
       path: typeof window !== 'undefined' ? window.location.pathname : null,
       referrer: typeof document !== 'undefined' ? document.referrer : null,
@@ -127,6 +144,7 @@ class PlacementTracker {
     };
 
     this.queue.push(event);
+    if (this.queue.length > MAX_QUEUE_SIZE) this.queue.shift();
 
     // Auto-flush if batch size reached
     if (this.queue.length >= this.batchSize) {
@@ -255,23 +273,27 @@ class PlacementTracker {
   async flush(sync = false) {
     if (this.queue.length === 0) return;
 
-    const events = [...this.queue];
-    this.queue = [];
+    // The API accepts at most 100 events per request
+    const events = this.queue.splice(0, MAX_BATCH_SIZE);
 
     const url = `${this.apiUrl}/events/batch`;
     const payload = { events };
 
     try {
-      if (sync && navigator.sendBeacon) {
-        // Use sendBeacon for synchronous flush (beforeunload)
-        navigator.sendBeacon(url, JSON.stringify(payload));
-      } else {
-        // Regular async fetch
-        await fetch(url, {
-          method: 'POST',
-          headers: this.getHeaders(),
-          body: JSON.stringify(payload)
-        });
+      // keepalive lets the request finish while the page unloads. sendBeacon
+      // cannot carry the tenant header, so the API would refuse it.
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+        keepalive: sync
+      });
+      if (response.status === 429 || response.status >= 500) {
+        throw new Error(`Event API answered ${response.status}`);
+      }
+      if (!response.ok) {
+        // Retrying a refused payload would block the queue
+        console.error(`Placement events were refused: ${response.status}`);
       }
     } catch (error) {
       console.error('Failed to flush events:', error);

@@ -163,6 +163,7 @@ const cookieRuleSchema = new Schema({
  * Conversion Goal Schema
  */
 const conversionGoalSchema = new Schema({
+  name: { type: String }, // label shown in the panel
   type: {
     type: String,
     enum: ['formSubmit', 'ctaClick', 'linkClick', 'timeOnPage', 'scrollDepth', 'custom'],

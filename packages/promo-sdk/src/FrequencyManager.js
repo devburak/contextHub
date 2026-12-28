@@ -4,17 +4,40 @@
  */
 
 const STORAGE_KEY = 'contexthub_placement_caps';
-const CAP_DURATION = {
-  session: 0, // Session storage
-  daily: 24 * 60 * 60 * 1000, // 24 hours
-  total: Infinity // Forever
-};
+const SESSION_STORAGE_KEY = 'contexthub_placement_session_caps';
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Each period starts with the first view and ends after its duration
+const PERIODS = [
+  { name: 'daily', limit: 'dailyLimit', duration: DAY_MS },
+  { name: 'weekly', limit: 'weeklyLimit', duration: 7 * DAY_MS },
+  { name: 'monthly', limit: 'monthlyLimit', duration: 30 * DAY_MS },
+  { name: 'total', limit: 'totalLimit', duration: null }
+];
 const HAS_LOCAL_STORAGE = typeof localStorage !== 'undefined';
 
 class FrequencyManager {
   constructor() {
-    this.sessionCaps = new Map(); // In-memory for session caps
+    this.sessionCaps = this.loadSessionCaps();
     this.loadFromStorage();
+  }
+
+  /**
+   * Session caps live in sessionStorage, so they survive page navigations
+   */
+  loadSessionCaps() {
+    try {
+      return new Map(Object.entries(JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY)) || {}));
+    } catch {
+      return new Map();
+    }
+  }
+
+  saveSessionCaps() {
+    try {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(Object.fromEntries(this.sessionCaps)));
+    } catch {
+      // No storage: the caps last until the page is closed
+    }
   }
 
   /**
@@ -91,76 +114,41 @@ class FrequencyManager {
   /**
    * Check if placement is capped
    */
-  isCapped({ placementId, experienceId, capKey, sessionLimit, dailyLimit, totalLimit }) {
+  isCapped({ placementId, experienceId, capKey, sessionLimit, ...limits }) {
     const key = this.getCapKey(placementId, experienceId, capKey);
 
-    // Check session cap
-    if (sessionLimit && this.sessionCaps.has(key)) {
-      const count = this.sessionCaps.get(key);
-      if (count >= sessionLimit) {
-        return true;
-      }
+    if (sessionLimit && (this.sessionCaps.get(key) || 0) >= sessionLimit) {
+      return true;
     }
 
-    // Check daily cap
-    if (dailyLimit) {
-      const dailyKey = `${key}_daily`;
-      const cap = this.caps[dailyKey];
-      if (cap && cap.count >= dailyLimit) {
-        const now = Date.now();
-        if (!cap.expiresAt || cap.expiresAt > now) {
-          return true;
-        }
-      }
-    }
-
-    // Check total cap
-    if (totalLimit) {
-      const totalKey = `${key}_total`;
-      const cap = this.caps[totalKey];
-      if (cap && cap.count >= totalLimit) {
-        return true;
-      }
-    }
-
-    return false;
+    const now = Date.now();
+    return PERIODS.some(({ name, limit }) => {
+      const cap = this.caps[`${key}_${name}`];
+      if (!limits[limit] || !cap || (cap.expiresAt && cap.expiresAt <= now)) return false;
+      return cap.count >= limits[limit];
+    });
   }
 
   /**
    * Increment cap counter
    */
-  increment({ placementId, experienceId, capKey, sessionLimit, dailyLimit, totalLimit }) {
+  increment({ placementId, experienceId, capKey, sessionLimit, ...limits }) {
     const key = this.getCapKey(placementId, experienceId, capKey);
     const now = Date.now();
 
-    // Increment session cap
     if (sessionLimit) {
-      const current = this.sessionCaps.get(key) || 0;
-      this.sessionCaps.set(key, current + 1);
+      this.sessionCaps.set(key, (this.sessionCaps.get(key) || 0) + 1);
+      this.saveSessionCaps();
     }
 
-    // Increment daily cap
-    if (dailyLimit) {
-      const dailyKey = `${key}_daily`;
-      const cap = this.caps[dailyKey] || { count: 0 };
-      
-      // Reset if expired
-      if (cap.expiresAt && cap.expiresAt < now) {
-        cap.count = 0;
-      }
-      
+    PERIODS.forEach(({ name, limit, duration }) => {
+      if (!limits[limit]) return;
+      const saved = this.caps[`${key}_${name}`];
+      const running = saved && !(saved.expiresAt && saved.expiresAt <= now);
+      const cap = running ? saved : { count: 0, ...(duration ? { expiresAt: now + duration } : {}) };
       cap.count++;
-      cap.expiresAt = now + CAP_DURATION.daily;
-      this.caps[dailyKey] = cap;
-    }
-
-    // Increment total cap
-    if (totalLimit) {
-      const totalKey = `${key}_total`;
-      const cap = this.caps[totalKey] || { count: 0 };
-      cap.count++;
-      this.caps[totalKey] = cap;
-    }
+      this.caps[`${key}_${name}`] = cap;
+    });
 
     this.saveToStorage();
   }
@@ -174,13 +162,8 @@ class FrequencyManager {
     // Reset session
     this.sessionCaps.delete(key);
     
-    // Reset daily
-    const dailyKey = `${key}_daily`;
-    delete this.caps[dailyKey];
-    
-    // Reset total
-    const totalKey = `${key}_total`;
-    delete this.caps[totalKey];
+    PERIODS.forEach(({ name }) => delete this.caps[`${key}_${name}`]);
+    this.saveSessionCaps();
     
     this.saveToStorage();
   }
@@ -190,6 +173,7 @@ class FrequencyManager {
    */
   clearAll() {
     this.sessionCaps.clear();
+    this.saveSessionCaps();
     this.caps = {};
     this.saveToStorage();
   }

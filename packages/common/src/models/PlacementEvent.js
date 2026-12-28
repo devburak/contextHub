@@ -1,5 +1,11 @@
 const { Schema, model } = require('mongoose');
 
+const RETENTION_DAYS = 90; // TODO: Get from TenantSettings
+
+function getDefaultExpiry() {
+  return new Date(Date.now() + RETENTION_DAYS * 24 * 60 * 60 * 1000);
+}
+
 /**
  * Placement Event Schema
  * Tracks all interactions with placements for analytics
@@ -96,7 +102,8 @@ const placementEventSchema = new Schema({
   serverTimestamp: { type: Date, default: Date.now },
   
   // Data retention
-  expiresAt: { type: Date, index: { expireAfterSeconds: 0 } } // TTL for GDPR compliance
+  // A schema default, because insertMany does not run save hooks
+  expiresAt: { type: Date, default: getDefaultExpiry, index: { expireAfterSeconds: 0 } } // TTL for GDPR compliance
 });
 
 // Compound indexes for common queries
@@ -105,18 +112,6 @@ placementEventSchema.index({ tenantId: 1, experienceId: 1, type: 1, timestamp: -
 placementEventSchema.index({ sessionId: 1, type: 1, timestamp: 1 });
 placementEventSchema.index({ userKey: 1, timestamp: -1 });
 placementEventSchema.index({ tenantId: 1, type: 1, timestamp: -1 });
-
-/**
- * Pre-save hook: Set expiration based on tenant settings
- */
-placementEventSchema.pre('save', function(next) {
-  // Auto-expire analytics data after 90 days (configurable)
-  if (!this.expiresAt) {
-    const retentionDays = 90; // TODO: Get from TenantSettings
-    this.expiresAt = new Date(Date.now() + retentionDays * 24 * 60 * 60 * 1000);
-  }
-  next();
-});
 
 /**
  * Static: Track event with validation

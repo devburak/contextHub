@@ -159,7 +159,8 @@ function toEditorTargeting(experience = {}) {
     roles: rules.roles || [],
     tags: rules.userTags || [],
     featureFlags: rules.requiredFlags || [],
-    query: rules.query || {}
+    query: rules.query || {},
+    referrer: rules.referrers || []
   };
 }
 
@@ -175,7 +176,8 @@ function toRulesFromTargeting(targeting = {}, currentRules = {}) {
     roles: targeting.roles || [],
     userTags: targeting.tags || [],
     requiredFlags: targeting.featureFlags || [],
-    query: targeting.query || {}
+    query: targeting.query || {},
+    referrers: targeting.referrer || []
   };
 }
 
@@ -183,6 +185,8 @@ function toEditorFrequency(frequency = {}) {
   return {
     session: frequency.session ?? frequency.maxPerSession ?? '',
     daily: frequency.daily ?? frequency.maxPerDay ?? '',
+    weekly: frequency.weekly ?? frequency.maxPerWeek ?? '',
+    monthly: frequency.monthly ?? frequency.maxPerMonth ?? '',
     total: frequency.total ?? frequency.maxTotal ?? '',
     capKey: frequency.capKey || '',
     resetOnConversion: Boolean(frequency.resetOnConversion)
@@ -193,6 +197,8 @@ function toRulesFrequency(frequency = {}) {
   return {
     maxPerSession: frequency.session || frequency.maxPerSession || undefined,
     maxPerDay: frequency.daily || frequency.maxPerDay || undefined,
+    maxPerWeek: frequency.weekly || undefined,
+    maxPerMonth: frequency.monthly || undefined,
     maxTotal: frequency.total || frequency.maxTotal || undefined,
     capKey: frequency.capKey || undefined,
     resetOnConversion: Boolean(frequency.resetOnConversion)
@@ -226,7 +232,7 @@ export default function ExperienceBuilder({
             type="button"
             onClick={() => setCollapsed(!collapsed)}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-white hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            aria-label={collapsed ? 'Deneyimi aç' : 'Deneyimi kapat'}
+            aria-label={collapsed ? 'Varyantı aç' : 'Varyantı kapat'}
           >
             {collapsed ? <ChevronDown size={20} /> : <ChevronUp size={20} />}
           </button>
@@ -237,7 +243,7 @@ export default function ExperienceBuilder({
               value={experience.name}
               onChange={(e) => handleUpdate('name', e.target.value)}
               className="w-full min-w-0 truncate border-none bg-transparent px-0 text-base font-semibold text-gray-900 focus:outline-none focus:ring-0 sm:text-sm"
-              placeholder="Experience name"
+              placeholder="Varyant adı"
             />
           </div>
         </div>
@@ -281,8 +287,8 @@ export default function ExperienceBuilder({
               type="button"
               onClick={onDelete}
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-red-600 hover:bg-red-50 hover:text-red-900 focus:outline-none focus:ring-2 focus:ring-red-500"
-              title="Delete experience"
-              aria-label="Delete experience"
+              title="Varyantı sil"
+              aria-label="Varyantı sil"
             >
               <Trash2 size={18} />
             </button>
@@ -397,7 +403,7 @@ export default function ExperienceBuilder({
             {activeTab === 'frequency' && (
               <FrequencyConfig
                 frequencyCap={toEditorFrequency(experience.rules?.frequency || experience.frequencyCap)}
-                conversionGoals={experience.conversions?.goals || experience.conversionGoals}
+                conversionGoals={experience.conversions?.goals}
                 onFrequencyChange={(frequencyCap) => onUpdate({
                   ...experience,
                   frequencyCap,
@@ -406,7 +412,7 @@ export default function ExperienceBuilder({
                     frequency: toRulesFrequency(frequencyCap)
                   }
                 })}
-                onGoalsChange={(goals) => handleUpdate('conversionGoals', goals)}
+                onGoalsChange={(goals) => handleUpdate('conversions', { enabled: true, ...experience.conversions, goals })}
               />
             )}
           </div>
@@ -416,10 +422,20 @@ export default function ExperienceBuilder({
   );
 }
 
+// datetime-local inputs read and write the time of the browser
+function toLocalInputValue(value) {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const timezones = Intl.supportedValuesOf?.('timeZone') || [];
+
 // Schedule Config Component
 function ScheduleConfig({ schedule = {}, onChange }) {
   const handleUpdate = (field, value) => {
     onChange({
+      timezone: browserTimezone,
       ...schedule,
       [field]: value
     });
@@ -434,7 +450,7 @@ function ScheduleConfig({ schedule = {}, onChange }) {
           </label>
           <input
             type="datetime-local"
-            value={schedule.startAt ? new Date(schedule.startAt).toISOString().slice(0, 16) : ''}
+            value={schedule.startAt ? toLocalInputValue(schedule.startAt) : ''}
             onChange={(e) => handleUpdate('startAt', e.target.value ? new Date(e.target.value).toISOString() : undefined)}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg"
           />
@@ -446,7 +462,7 @@ function ScheduleConfig({ schedule = {}, onChange }) {
           </label>
           <input
             type="datetime-local"
-            value={schedule.endAt ? new Date(schedule.endAt).toISOString().slice(0, 16) : ''}
+            value={schedule.endAt ? toLocalInputValue(schedule.endAt) : ''}
             onChange={(e) => handleUpdate('endAt', e.target.value ? new Date(e.target.value).toISOString() : undefined)}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg"
           />
@@ -492,13 +508,15 @@ function ScheduleConfig({ schedule = {}, onChange }) {
         <label className="block text-sm font-medium text-gray-700 mb-2">
           Timezone
         </label>
-        <input
-          type="text"
-          value={schedule.timezone || 'UTC'}
+        <select
+          value={schedule.timezone || browserTimezone}
           onChange={(e) => handleUpdate('timezone', e.target.value)}
           className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-          placeholder="UTC"
-        />
+        >
+          {[...new Set([schedule.timezone || browserTimezone, 'UTC', ...timezones])].map((zone) => (
+            <option key={zone} value={zone}>{zone}</option>
+          ))}
+        </select>
       </div>
     </div>
   );
@@ -513,10 +531,14 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
     });
   };
 
+  const handleGoalUpdate = (index, changes) => {
+    onGoalsChange(conversionGoals.map((goal, i) => (i === index ? { ...goal, ...changes } : goal)));
+  };
+
   const handleAddGoal = () => {
     onGoalsChange([
       ...conversionGoals,
-      { id: `goal-${Date.now()}`, name: 'New Goal', type: 'click', value: 0 }
+      { name: '', type: 'ctaClick', value: 1 }
     ]);
   };
 
@@ -525,7 +547,7 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
       {/* Frequency Cap */}
       <div>
         <h3 className="text-sm font-medium text-gray-900 mb-3">Frequency Cap</h3>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
           <div>
             <label className="block text-sm text-gray-600 mb-2">Per Session</label>
             <input
@@ -543,6 +565,28 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
               type="number"
               value={frequencyCap.daily || ''}
               onChange={(e) => handleFrequencyUpdate('daily', parseInt(e.target.value) || null)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+              placeholder="Unlimited"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm text-gray-600 mb-2">Per Week</label>
+            <input
+              type="number"
+              value={frequencyCap.weekly || ''}
+              onChange={(e) => handleFrequencyUpdate('weekly', parseInt(e.target.value) || null)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+              placeholder="Unlimited"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm text-gray-600 mb-2">Per Month</label>
+            <input
+              type="number"
+              value={frequencyCap.monthly || ''}
+              onChange={(e) => handleFrequencyUpdate('monthly', parseInt(e.target.value) || null)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg"
               placeholder="Unlimited"
             />
@@ -569,7 +613,7 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
             className="w-full px-3 py-2 border border-gray-300 rounded-lg"
             placeholder="custom-cap-key"
           />
-          <p className="text-xs text-gray-500 mt-1">Use same key across experiences for shared frequency cap</p>
+          <p className="text-xs text-gray-500 mt-1">Use same key across variants for shared frequency cap</p>
         </div>
       </div>
 
@@ -587,14 +631,12 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
 
         <div className="space-y-2">
           {conversionGoals.map((goal, index) => (
-            <div key={goal.id} className="flex items-center gap-2 p-3 bg-gray-50 rounded-lg">
+            <div key={index} className="flex items-center gap-2 p-3 bg-gray-50 rounded-lg">
               <input
                 type="text"
-                value={goal.name}
+                value={goal.name || ''}
                 onChange={(e) => {
-                  const newGoals = [...conversionGoals];
-                  newGoals[index].name = e.target.value;
-                  onGoalsChange(newGoals);
+                  handleGoalUpdate(index, { name: e.target.value });
                 }}
                 className="flex-1 px-3 py-1 border border-gray-300 rounded"
                 placeholder="Goal name"
@@ -603,14 +645,12 @@ function FrequencyConfig({ frequencyCap = {}, conversionGoals = [], onFrequencyC
               <select
                 value={goal.type}
                 onChange={(e) => {
-                  const newGoals = [...conversionGoals];
-                  newGoals[index].type = e.target.value;
-                  onGoalsChange(newGoals);
+                  handleGoalUpdate(index, { type: e.target.value });
                 }}
                 className="px-3 py-1 border border-gray-300 rounded"
               >
-                <option value="click">Click</option>
-                <option value="submit">Submit</option>
+                <option value="ctaClick">Click</option>
+                <option value="formSubmit">Submit</option>
                 <option value="custom">Custom</option>
               </select>
 

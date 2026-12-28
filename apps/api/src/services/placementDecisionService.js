@@ -39,11 +39,9 @@ async function decide({ tenantId, placementSlug, context }) {
       return null;
     }
 
-    // 3. Sort by priority (higher = first)
-    eligible.sort((a, b) => (b.priority || 50) - (a.priority || 50));
-
-    // 4. A/B testing: weighted random selection
-    const selected = weightedRandomSelection(eligible);
+    // 3. Only the experiences that share the highest priority compete
+    // 4. A/B testing: weighted random selection within that group
+    const selected = weightedRandomSelection(selectTopPriorityGroup(eligible));
 
     if (!selected) {
       return null;
@@ -58,6 +56,20 @@ async function decide({ tenantId, placementSlug, context }) {
   }
 }
 
+// 0 is a valid weight and priority, so only a missing value gets the default.
+function getWeight(experience) {
+  return experience.weight ?? 100;
+}
+
+function getPriority(experience) {
+  return experience.priority ?? 50;
+}
+
+function selectTopPriorityGroup(experiences) {
+  const top = Math.max(...experiences.map(getPriority));
+  return experiences.filter((experience) => getPriority(experience) === top);
+}
+
 /**
  * Filter experiences based on targeting rules
  */
@@ -65,6 +77,9 @@ function filterEligibleExperiences(experiences, context, defaultRules = {}) {
   return experiences.filter(exp => {
     // Basic status check
     if (exp.status !== 'active') return false;
+
+    // A weight of 0 switches the experience off
+    if (getWeight(exp) <= 0) return false;
 
     // Merge default rules with experience rules
     const rules = {
@@ -160,7 +175,7 @@ function filterEligibleExperiences(experiences, context, defaultRules = {}) {
     }
 
     // Schedule
-    if (rules.schedule && !isScheduleActive(rules.schedule, context.timezone)) {
+    if (rules.schedule && !isScheduleActive(rules.schedule)) {
       return false;
     }
 
@@ -181,6 +196,14 @@ function explainExperienceEligibility(experience, context, defaultRules = {}) {
       code: 'experience_inactive',
       label: 'Experience aktif değil',
       detail: `Durum: ${experience.status || 'unknown'}`
+    });
+  }
+
+  if (getWeight(experience) <= 0) {
+    reasons.push({
+      code: 'weight_zero',
+      label: 'Ağırlık 0, varyant gösterilmiyor',
+      detail: 'Göstermek için ağırlığı artırın'
     });
   }
 
@@ -313,11 +336,11 @@ function explainExperienceEligibility(experience, context, defaultRules = {}) {
     });
   }
 
-  if (rules.schedule && !isScheduleActive(rules.schedule, context.timezone)) {
+  if (rules.schedule && !isScheduleActive(rules.schedule)) {
     reasons.push({
       code: 'schedule_inactive',
       label: 'Zamanlama şu an aktif değil',
-      detail: rules.schedule.timezone || context.timezone || 'UTC'
+      detail: rules.schedule.timezone || 'UTC'
     });
   }
 
@@ -353,8 +376,8 @@ async function explainDecision({ tenantId, placement, placementSlug, context = {
       id: experience._id?.toString?.() || experience.id || `draft-${index}`,
       name: experience.name || `Experience ${index + 1}`,
       status: experience.status || 'draft',
-      priority: experience.priority || 50,
-      weight: experience.weight || 100,
+      priority: getPriority(experience),
+      weight: getWeight(experience),
       contentType: experience.contentType,
       eligible: result.eligible,
       reasons: result.reasons,
@@ -364,7 +387,7 @@ async function explainDecision({ tenantId, placement, placementSlug, context = {
 
   const eligible = evaluated
     .filter((item) => item.eligible)
-    .sort((a, b) => (b.priority || 50) - (a.priority || 50));
+    .sort((a, b) => getPriority(b) - getPriority(a));
   const selected = eligible[0] || null;
 
   return {
@@ -460,12 +483,35 @@ function matchCookieRule(cookies, rule) {
   }
 }
 
-/**
- * Check if schedule is currently active
- */
-function isScheduleActive(schedule, _timezone = 'UTC') {
-  const now = new Date();
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/**
+ * Weekday, hour and calendar date of an instant in an IANA timezone
+ */
+function getZonedTime(date, timezone) {
+  const options = {
+    weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+  };
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', { ...options, timeZone: timezone || 'UTC' });
+  } catch {
+    // Older records can hold a free-text timezone that does not exist
+    formatter = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+  return {
+    day: WEEKDAYS.indexOf(parts.weekday),
+    hour: Number(parts.hour),
+    date: `${parts.year}-${parts.month}-${parts.day}`
+  };
+}
+
+/**
+ * Check if schedule is currently active. Days, hours and excluded dates are
+ * read in the timezone of the schedule.
+ */
+function isScheduleActive(schedule, now = new Date()) {
   // Date range check
   if (schedule.startAt && new Date(schedule.startAt) > now) {
     return false;
@@ -474,33 +520,36 @@ function isScheduleActive(schedule, _timezone = 'UTC') {
     return false;
   }
 
-  // Day of week check
-  if (schedule.daysOfWeek?.length) {
-    const currentDay = now.getDay(); // 0=Sunday, 6=Saturday
-    if (!schedule.daysOfWeek.includes(currentDay)) {
-      return false;
-    }
+  const local = getZonedTime(now, schedule.timezone);
+
+  // Day of week check, 0=Sunday, 6=Saturday
+  if (schedule.daysOfWeek?.length && !schedule.daysOfWeek.includes(local.day)) {
+    return false;
   }
 
   // Hour of day check
-  if (schedule.hoursOfDay?.length) {
-    const currentHour = now.getHours();
-    if (!schedule.hoursOfDay.includes(currentHour)) {
-      return false;
-    }
+  if (schedule.hoursOfDay?.length && !schedule.hoursOfDay.includes(local.hour)) {
+    return false;
   }
 
-  // Exclude dates check
-  if (schedule.excludeDates?.length) {
-    const todayStr = now.toISOString().split('T')[0];
-    const isExcluded = schedule.excludeDates.some(date => {
-      const excludeStr = new Date(date).toISOString().split('T')[0];
-      return excludeStr === todayStr;
-    });
-    if (isExcluded) return false;
+  // Exclude dates check. The stored value is a calendar date at UTC midnight.
+  if (schedule.excludeDates?.some((date) => new Date(date).toISOString().split('T')[0] === local.date)) {
+    return false;
   }
 
   return true;
+}
+
+/**
+ * ISO 8601 week in UTC, for example 2026-W53
+ */
+function isoWeekKey(date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  // The week belongs to the year of its Thursday
+  day.setUTCDate(day.getUTCDate() + 4 - (day.getUTCDay() || 7));
+  const yearStart = Date.UTC(day.getUTCFullYear(), 0, 1);
+  const week = Math.ceil(((day - yearStart) / 86400000 + 1) / 7);
+  return `${day.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
 /**
@@ -521,6 +570,17 @@ function checkFrequencyCap(frequency, seenCaps = {}) {
   const todayKey = `${capKey}:${new Date().toISOString().split('T')[0]}`;
   const todayCount = seenCaps[todayKey] || 0;
   if (frequency.maxPerDay !== undefined && todayCount >= frequency.maxPerDay) {
+    return false;
+  }
+
+  // Weekly and monthly caps use calendar periods, keyed like the daily one
+  const weekCount = seenCaps[`${capKey}:${isoWeekKey(new Date())}`] || 0;
+  if (frequency.maxPerWeek !== undefined && weekCount >= frequency.maxPerWeek) {
+    return false;
+  }
+
+  const monthCount = seenCaps[`${capKey}:${new Date().toISOString().slice(0, 7)}`] || 0;
+  if (frequency.maxPerMonth !== undefined && monthCount >= frequency.maxPerMonth) {
     return false;
   }
 
@@ -545,21 +605,20 @@ function weightedRandomSelection(experiences) {
 
   // Calculate total weight
   const totalWeight = experiences.reduce((sum, exp) => {
-    return sum + (exp.weight || 100);
+    return sum + getWeight(exp);
   }, 0);
 
   // Random selection
   let random = Math.random() * totalWeight;
   
   for (const exp of experiences) {
-    random -= (exp.weight || 100);
-    if (random <= 0) {
+    random -= getWeight(exp);
+    if (random < 0) {
       return exp;
     }
   }
 
-  // Fallback to first
-  return experiences[0];
+  return experiences[experiences.length - 1];
 }
 
 /**
@@ -781,8 +840,8 @@ async function buildDecision(placement, experience, context) {
       experienceId,
       sessionId: context.sessionId,
       trackingId,
-      variantWeight: experience.weight || 100,
-      variantPriority: experience.priority || 50,
+      variantWeight: getWeight(experience),
+      variantPriority: getPriority(experience),
       capKey: experience.rules?.frequency?.capKey || placement.defaultRules?.frequency?.capKey
     },
     trackingContext: {
@@ -812,7 +871,7 @@ async function getPublicPlacementDetails({ tenantId, placementSlug }) {
   const experiences = await Promise.all(
     (placement.experiences || [])
       .filter((experience) => experience.status === 'active')
-      .sort((a, b) => (b.priority || 50) - (a.priority || 50))
+      .sort((a, b) => getPriority(b) - getPriority(a))
       .map(async (experience) => {
         const { payload, content } = await resolveExperienceContent(placement.tenantId, experience);
         return {
@@ -873,5 +932,7 @@ module.exports = {
   matchPaths,
   isScheduleActive,
   checkFrequencyCap,
-  weightedRandomSelection
+  weightedRandomSelection,
+  selectTopPriorityGroup,
+  isoWeekKey
 };

@@ -6,6 +6,53 @@ const mongoose = require('mongoose');
  * High-level analytics and reporting for placements
  */
 
+const TOTAL_KEYS = { dismiss: 'dismissals' };
+
+const MIN_IMPRESSIONS = 100;
+const MIN_CONVERSIONS = 10;
+const SIGNIFICANCE = 0.05;
+
+// Abramowitz and Stegun 7.1.26, accurate to about 1e-7
+function normalTail(z) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  return poly * Math.exp(-x * x); // two-sided p-value
+}
+
+function conversionShare(result) {
+  // One impression can lead to several conversions; the test needs a share.
+  return Math.min(result.conversions, result.impressions) / result.impressions;
+}
+
+function comparePValue(a, b) {
+  const pooled = (conversionShare(a) * a.impressions + conversionShare(b) * b.impressions)
+    / (a.impressions + b.impressions);
+  const error = Math.sqrt(pooled * (1 - pooled) * (1 / a.impressions + 1 / b.impressions));
+  return error === 0 ? 1 : normalTail((conversionShare(a) - conversionShare(b)) / error);
+}
+
+/**
+ * Name a winner only when the best variant beats every other running variant by
+ * more than chance explains. Paused variants stay in the report, not in the test.
+ */
+function evaluateABTest(results) {
+  const running = results.filter((result) => result.status === 'active' && result.weight > 0);
+  if (running.length < 2) return { status: 'single_variant', winner: null };
+
+  const conversions = running.reduce((sum, result) => sum + result.conversions, 0);
+  if (running.some((result) => result.impressions < MIN_IMPRESSIONS) || conversions < MIN_CONVERSIONS) {
+    return { status: 'insufficient_data', winner: null };
+  }
+
+  const [best, ...others] = [...running].sort((a, b) => conversionShare(b) - conversionShare(a));
+  // Bonferroni: more variants mean more chances of a lucky difference
+  const threshold = SIGNIFICANCE / others.length;
+  return others.every((other) => comparePValue(best, other) < threshold)
+    ? { status: 'winner', winner: best }
+    : { status: 'no_clear_winner', winner: null };
+}
+
 /**
  * Get comprehensive stats for a placement
  */
@@ -91,7 +138,7 @@ async function getPlacementTotals({
     };
 
     result.forEach(r => {
-      totals[r._id + 's'] = r.count;
+      totals[TOTAL_KEYS[r._id] || `${r._id}s`] = r.count;
       if (r._id === 'conversion') {
         totals.totalRevenue = r.totalValue || 0;
       }
@@ -231,20 +278,15 @@ async function getABTestResults({
         return {
           experienceId: exp._id.toString(),
           name: exp.name,
-          weight: exp.weight || 100,
-          priority: exp.priority || 50,
+          weight: exp.weight ?? 100,
+          priority: exp.priority ?? 50,
           status: exp.status,
           ...stats
         };
       })
     );
 
-    // Find winner (highest conversion rate)
-    const winner = results.reduce((best, current) => {
-      const currentRate = parseFloat(current.conversionRate || 0);
-      const bestRate = parseFloat(best.conversionRate || 0);
-      return currentRate > bestRate ? current : best;
-    }, results[0] || {});
+    const { status, winner } = evaluateABTest(results);
 
     return {
       placement: {
@@ -253,6 +295,7 @@ async function getABTestResults({
         slug: placement.slug
       },
       experiences: results,
+      result: { status, minimumImpressions: MIN_IMPRESSIONS, minimumConversions: MIN_CONVERSIONS },
       winner: winner ? {
         experienceId: winner.experienceId,
         name: winner.name,
@@ -487,6 +530,7 @@ module.exports = {
   getConversionFunnel,
   getUserJourney,
   getABTestResults,
+  evaluateABTest,
   getDeviceBreakdown,
   getBrowserBreakdown,
   getTopPages,

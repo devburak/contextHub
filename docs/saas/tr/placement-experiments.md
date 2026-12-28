@@ -25,6 +25,8 @@ Trigger seçenekleri `onLoad`, `afterDelay`, `onScroll`, `onExit`, `onClick`, `o
 5. Canlı trafik öncesi impression ve conversion event'lerini doğrulayın.
 6. Normal trafik döngülerini kapsayacak kadar çalıştırın; yalnız olumlu sonuç görüldüğü anda durdurmayın.
 
+Bir placement'ın tamamını güncellerken her experience'ın `_id` değerini geri gönderin. `_id` gelmezse yeni experience oluşur ve önceki event'ler ona bağlanmaz.
+
 Karar motoru deterministik kullanıcı bucketing'i değil, ağırlıklı dağılım yapar. Ziyaretçinin journey boyunca aynı varyantta kalması gerekiyorsa seçilen experience'ı uygulamanızda saklayın.
 
 ## Sonuçları okuma
@@ -34,7 +36,7 @@ GET https://api.ctxhub.net/api/placements/:id/ab-test
 GET https://api.ctxhub.net/api/placements/:id/experiences/:expId/funnel
 ```
 
-A/B raporu experience sonuçlarını karşılaştırır. Funnel endpoint'i tek experience için kaydedilmiş adımların dizisini gösterir. Conversion rate'i sample size, event kalitesi, schedule, eligibility kuralları ve frequency cap ile birlikte yorumlayın.
+A/B raporu experience sonuçlarını karşılaştırır. `result.status` değeri `winner` değilse `winner` alanı `null` döner: `insufficient_data` (her aktif experience en az 100 impression, toplam en az 10 conversion), `no_clear_winner` (fark rastlantı olabilir) veya `single_variant`. Funnel endpoint'i tek experience için kaydedilmiş adımların dizisini gösterir. Conversion rate'i sample size, event kalitesi, schedule, eligibility kuralları ve frequency cap ile birlikte yorumlayın.
 
 ## Kazananı yayınlama
 

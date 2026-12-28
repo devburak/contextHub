@@ -53,9 +53,11 @@ ContextHub Cloud:
 
 Weight değerleri yüzde değil, görecelidir. `1` ve `3` ağırlıklı iki aday yeterli trafikte yaklaşık %25 ve %75 dağılım alır.
 
+`0` ağırlığı experience'ı kapatır. Zamanlamadaki gün, saat ve hariç tutulan tarihler schedule'ın `timezone` değerine göre okunur; varsayılan `UTC`'dir.
+
 ## Frequency cap
 
-Bir experience session, gün, hafta, ay veya toplam gösterim sınırları tanımlayabilir ve conversion sonrası sıfırlanabilir. Mevcut public evaluator session, day ve total kontrollerini istemcinin gönderdiği düz numeric `seenCaps` map'inden uygular. `summer-offer` cap key'i için anahtarlar `summer-offer`, `summer-offer:YYYY-MM-DD` ve `summer-offer:total` olur. Promo SDK dönen frequency politikasından session, daily ve total kontrollerini tarayıcıda uygular; server-side kontrol kullanan doğrudan entegrasyonlar map'i tutarlı biçimde saklayıp göndermelidir.
+Bir experience session, gün, hafta, ay veya toplam gösterim sınırları tanımlayabilir ve conversion sonrası sıfırlanabilir. Public evaluator bütün sınırları istemcinin gönderdiği düz numeric `seenCaps` map'inden uygular. `summer-offer` cap key'i için anahtarlar `summer-offer`, `summer-offer:YYYY-MM-DD`, `summer-offer:YYYY-Www` (ISO hafta), `summer-offer:YYYY-MM` ve `summer-offer:total` olur; tarihler UTC'dir. Promo SDK aynı sınırları tarayıcıda uygular; server-side kontrol kullanan doğrudan entegrasyonlar map'i tutarlı biçimde saklayıp göndermelidir.
 
 Frequency kontrolü kullanıcı deneyimini iyileştirir fakat authorization sınırı değildir. İstemci local sayacı değiştirebilir; entitlement veya billing için kullanmayın.
 

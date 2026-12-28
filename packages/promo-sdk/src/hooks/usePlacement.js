@@ -38,12 +38,7 @@ export function usePlacement({
         headers: tracker.getHeaders(),
         body: JSON.stringify({
           placement: placementSlug,
-          context: {
-            ...context,
-            path: window.location.pathname,
-            referrer: document.referrer,
-            ...tracker.getDeviceInfo()
-          }
+          context: tracker.getDecisionContext(context)
         })
       });
 
@@ -65,6 +60,8 @@ export function usePlacement({
           capKey: data.experience.frequencyCap.capKey,
           sessionLimit: data.experience.frequencyCap.session,
           dailyLimit: data.experience.frequencyCap.daily,
+          weeklyLimit: data.experience.frequencyCap.weekly,
+          monthlyLimit: data.experience.frequencyCap.monthly,
           totalLimit: data.experience.frequencyCap.total
         });
 
@@ -93,6 +90,8 @@ export function usePlacement({
             capKey: data.experience.frequencyCap.capKey,
             sessionLimit: data.experience.frequencyCap.session,
             dailyLimit: data.experience.frequencyCap.daily,
+            weeklyLimit: data.experience.frequencyCap.weekly,
+            monthlyLimit: data.experience.frequencyCap.monthly,
             totalLimit: data.experience.frequencyCap.total
           });
         }
