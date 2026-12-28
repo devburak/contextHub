@@ -1,5 +1,7 @@
 # Placements ve kişiselleştirme
 
+Türkçe panelde placement **Kampanya**, experience **Varyant** adıyla görünür. API adları aynıdır.
+
 Placements, frontend'deki tek bir konumda farklı banner, popup, inline blok, form, medya veya özel component sunmayı sağlar. ContextHub Cloud; tanımı, uygunluk kurallarını, ağırlıklı seçimi, olay akışını ve raporları tenant sınırında tutar.
 
 ## Temel model

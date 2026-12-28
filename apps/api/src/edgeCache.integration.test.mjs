@@ -138,11 +138,34 @@ describe.skipIf(!uri)('edge cache and usage with a real database', () => {
       '/contents/archive/statistics', '/categories', `/categories/${category._id}`, '/tags', '/tenant/info']) {
       expect(await mark(url), url).toBe('public');
     }
-    for (const url of ['/contents', '/contents?status=draft', `/contents/${draftId}`, '/contents/slug/hidden',
+    for (const url of ['/contents', '/contents?limit=1', '/contents?status=draft', '/contents?status=archived', '/contents?status=published,draft', `/contents/${draftId}`, '/contents/slug/hidden',
       '/contents/archive/statistics?status=draft', '/media']) {
       expect(await mark(url), url).toBeUndefined();
     }
     expect((await call('GET', '/contents/slug/missing')).headers['x-edge-cache']).toBeUndefined();
+  });
+
+  it('keeps the cache for drafts but purges whenever published content is involved', async () => {
+    const purgeService = require('./services/edgeCachePurgeService');
+    vi.spyOn(purgeService, 'isEnabled').mockReturnValue(true);
+    const purge = vi.spyOn(purgeService, 'purgeTenantCache').mockResolvedValue({});
+    const purges = async (method, url, payload) => {
+      purge.mockClear();
+      const response = await call(method, url, payload);
+      expect(response.statusCode, `${method} ${url}`).toBeLessThan(300);
+      await new Promise((resolve) => { setTimeout(resolve, 150); });
+      return [purge.mock.calls.length, response.json().content?._id];
+    };
+    const [created, id] = await purges('POST', '/contents', { title: 'One', slug: 'one' });
+    expect(created).toBe(0);
+    for (const [payload, expected] of [
+      [{ title: 'One again' }, 0], [{ status: 'published' }, 1], [{ title: 'Live edit' }, 1],
+      [{ status: 'draft' }, 1], [{ slug: 'two' }, 0], [{ status: 'published' }, 1], [{ status: 'archived' }, 1],
+    ]) {
+      expect((await purges('PUT', `/contents/${id}`, payload))[0], JSON.stringify(payload)).toBe(expected);
+    }
+    expect((await purges('DELETE', `/contents/${id}`))[0]).toBe(1);
+    expect((await purges('POST', '/contents', { title: 'Now', slug: 'now', status: 'published' }))[0]).toBe(1);
   });
 
   it('asks for a purge after categories, tags, galleries and contents change', async () => {

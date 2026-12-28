@@ -20,8 +20,12 @@ const CACHE_INVALIDATING_EVENT_TYPES = new Set([
   'collection.entry.created',
   'collection.entry.updated',
   'collection.entry.deleted',
+  'gallery.created',
+  'gallery.updated',
+  'gallery.deleted',
 ]);
 
+const UNPUBLISHED_STATUSES = new Set(['draft', 'scheduled', 'archived']);
 const MAX_TENANTS_PER_PURGE = 100;
 const PURGE_TIMEOUT_MS = 5000;
 
@@ -56,6 +60,17 @@ function getTenantCacheTag(tenantId) {
 
 function shouldPurgeForEvent(type) {
   return CACHE_INVALIDATING_EVENT_TYPES.has(type);
+}
+
+function isUnpublishedStatus(status) {
+  return UNPUBLISHED_STATUSES.has(status);
+}
+
+// Taking a published item offline has its own event type, so these two with an
+// unpublished status never concern published content. Without a status we purge.
+function isUnpublishedContentSave(event) {
+  return (event.type === 'content.created' || event.type === 'content.updated')
+    && isUnpublishedStatus(event.payload?.status);
 }
 
 async function sendPurge(tenantIds) {
@@ -105,7 +120,7 @@ async function purgeTenantCachesForDomainEvents(events, findOwnedEvents) {
 
   const eventsByTenant = new Map();
   for (const event of events) {
-    if (!event?.tenantId || !shouldPurgeForEvent(event.type)) continue;
+    if (!event?.tenantId || !shouldPurgeForEvent(event.type) || isUnpublishedContentSave(event)) continue;
     const tenantId = String(event.tenantId);
     const tenantEvents = eventsByTenant.get(tenantId) || [];
     tenantEvents.push(event);
@@ -134,6 +149,7 @@ module.exports = {
   isEnabled,
   getTenantCacheTag,
   shouldPurgeForEvent,
+  isUnpublishedStatus,
   purgeTenantCache,
   purgeTenantCachesForDomainEvents,
 };

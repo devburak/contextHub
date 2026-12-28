@@ -1,6 +1,7 @@
 const { Tenant, TenantSettings } = require('@contexthub/common');
 const { tenantContext, authenticate } = require('../middleware/auth');
 const { allowEdgeCache } = require('../lib/edgeCache');
+const { PUBLISHED_READ } = require('../lib/tokenUses');
 const { getPublicBranding, IMAGE_FIELDS } = require('../services/brandProfile');
 const { brandingSchema, brandImageSchema } = require('./tenantSettings').schemas;
 
@@ -37,6 +38,7 @@ async function tenantInfoRoutes(fastify) {
    * Accessible via API tokens - no special permissions required
    */
   fastify.get('/tenant/info', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       tags: ['tenant'],
@@ -128,6 +130,7 @@ async function tenantInfoRoutes(fastify) {
   });
 
   fastify.get('/tenant/brand', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       tags: ['tenant'],

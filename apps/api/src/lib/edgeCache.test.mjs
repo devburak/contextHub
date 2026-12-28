@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const purgeService = require('../services/edgeCachePurgeService');
-const { allowEdgeCache, purgeAfterContentChange } = require('./edgeCache');
+const { allowEdgeCache, purgeAfterContentChange, skipPurgeForUnpublishedSave } = require('./edgeCache');
 
 describe('allowEdgeCache', () => {
   function headerFor(authType, items) {
@@ -78,6 +78,18 @@ describe('purgeAfterContentChange', () => {
     await change('PUT', '/api/contents/:id');
     await vi.runAllTimersAsync();
     expect(purge).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [['draft'], false], [['draft', 'draft'], false], [['scheduled', 'draft'], false], [['archived', 'archived'], false],
+    [['published', 'draft'], true], [['published', 'archived'], true], [['draft', 'published'], true],
+    [['published', 'published'], true], [['draft', undefined], true], [['unknown'], true],
+  ])('after a content save with statuses %j purges: %s', async (statuses, purges) => {
+    const request = { method: 'PUT', routeOptions: { url: '/api/contents/:id' }, tenantId: 'tenant-1', log: { error: vi.fn() } };
+    skipPurgeForUnpublishedSave(request, statuses);
+    await purgeAfterContentChange(request, { statusCode: 200 });
+    await vi.runAllTimersAsync();
+    expect(purge).toHaveBeenCalledTimes(purges ? 1 : 0);
   });
 
   it('logs a failed purge', async () => {

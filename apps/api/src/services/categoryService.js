@@ -1,5 +1,6 @@
 const { Category } = require('@contexthub/common')
 const mongoose = require('mongoose')
+const { containsText } = require('../lib/searchPattern')
 
 const contentMarkdown = require('./contentMarkdown/queue')
 const ObjectId = mongoose.Types.ObjectId
@@ -286,10 +287,6 @@ function buildTree(documents) {
   return roots
 }
 
-function escapeRegExp(value = '') {
-  return value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
-}
-
 async function listCategories({ tenantId, flat = false, search, page, limit, ids }) {
   const query = { tenantId }
 
@@ -303,9 +300,8 @@ async function listCategories({ tenantId, flat = false, search, page, limit, ids
   }
 
   if (search) {
-    const escaped = escapeRegExp(search)
-    const regex = new RegExp(escaped, 'i')
-    query.$or = [{ name: regex }, { slug: regex }]
+    const matches = containsText(search)
+    query.$or = [{ name: matches }, { slug: matches }]
   }
 
   const sort = { position: 1, name: 1 }

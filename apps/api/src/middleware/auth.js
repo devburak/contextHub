@@ -12,6 +12,7 @@ const {
 const { logSecurityEvent } = require('../services/auditService');
 const { isAccountBillingEnabled } = require('../lib/billingConfig');
 const { sendPublishPermissionRequired } = require('../lib/publishPermission');
+const { allowsUse, isLimitedToken, pluginPermissions } = require('../lib/tokenUses');
 
 const {
   getRoleLevel,
@@ -61,17 +62,20 @@ async function ensureTenantAvailable(tenantId, request, reply, { apiToken = fals
   return true;
 }
 
-async function enforceBillingWriteAccess(request, reply) {
-  if (!isAccountBillingEnabled() || SAFE_METHODS.has(request.method)) return true;
-  if (String(request.url || '').startsWith('/api/billing/')) return true;
-  if (!request.tenantId) return true;
+async function isBillingWriteRestricted(tenantId) {
+  if (!isAccountBillingEnabled()) return false;
   const { BillingSubscription } = require('@contexthub/common');
-  const subscription = await BillingSubscription.findOne({
-    tenantId: request.tenantId,
+  return Boolean(await BillingSubscription.findOne({
+    tenantId,
     status: 'past_due',
     gracePeriodEndsAt: { $ne: null, $lte: new Date() },
-  }).select('_id');
-  if (!subscription) return true;
+  }).select('_id'));
+}
+
+async function enforceBillingWriteAccess(request, reply) {
+  if (SAFE_METHODS.has(request.method)) return true;
+  if (String(request.url || '').startsWith('/api/billing/')) return true;
+  if (!request.tenantId || !await isBillingWriteRestricted(request.tenantId)) return true;
   reply.code(402).send({
     error: 'BillingWriteRestricted',
     message: 'Payment is overdue. Read access remains available; update payment details in Billing to continue writes.',
@@ -209,8 +213,17 @@ async function authenticateApiToken(request, reply) {
     request.userRole = tokenRole;
     request.roleLevel = getRoleLevel(tokenRole);
 
+    const limited = isLimitedToken(apiToken);
+    if (!allowsUse(apiToken, request.routeOptions?.config?.tokenUse)) {
+      return reply.code(403).send({
+        error: 'InsufficientPermissions',
+        message: 'API token is not meant for this action'
+      });
+    }
+
+    // The route has agreed to the use of a limited token, so its method does not matter.
     const scopeSet = new Set(effectiveScopes);
-    if (!scopeAllowsMethod(request.method, scopeSet)) {
+    if (!limited && !scopeAllowsMethod(request.method, scopeSet)) {
       return reply.code(403).send({
         error: 'InsufficientPermissions',
         message: 'API token scope does not allow this action'
@@ -218,7 +231,7 @@ async function authenticateApiToken(request, reply) {
     }
 
     request.draftsOnly = apiToken.canPublish === false;
-    if (request.draftsOnly && !SAFE_METHODS.has(request.method)
+    if (request.draftsOnly && !limited && !SAFE_METHODS.has(request.method)
       && !request.routeOptions?.config?.allowsDraftWrites) {
       return sendPublishPermissionRequired(reply);
     }
@@ -231,7 +244,10 @@ async function authenticateApiToken(request, reply) {
       ...(Array.isArray(apiToken.permissions) ? apiToken.permissions : []),
     ]);
     const scopedPermissions = filterPermissionsByScopes(expandedPermissions, effectiveScopes);
-    const normalizedPermissions = expandPermissions(scopedPermissions);
+    const normalizedPermissions = expandPermissions([
+      ...scopedPermissions,
+      ...(limited ? pluginPermissions(apiToken.uses) : []),
+    ]);
     request.userPermissions = normalizedPermissions;
     request.userPermissionSet = new Set(normalizedPermissions);
 
@@ -339,20 +355,20 @@ async function verifyJwtSession(request, reply) {
   return decoded;
 }
 
-function ensureEnabledAccount(user, reply) {
-  if (user.status !== 'active') {
-    reply.code(403).send({
-      error: 'AccountDisabled',
-      message: 'This account is inactive or suspended',
-    });
-    return false;
-  }
+const ACCOUNT_DISABLED = Object.freeze({
+  error: 'AccountDisabled',
+  message: 'This account is inactive or suspended',
+});
 
-  return true;
+function ensureEnabledAccount(user, reply) {
+  if (user.status === 'active') return true;
+  reply.code(403).send(ACCOUNT_DISABLED);
+  return false;
 }
 
-function ensureActiveUser(user, reply) {
-  if (!ensureEnabledAccount(user, reply)) return false;
+/** Why this account cannot use a session, or null. */
+function accountProblem(user) {
+  if (user.status !== 'active') return ACCOUNT_DISABLED;
 
   const reverificationDays = Number(process.env.EMAIL_REVERIFICATION_DAYS) || 90;
   const verificationReference = user.emailVerifiedAt || user.createdAt;
@@ -364,14 +380,20 @@ function ensureActiveUser(user, reply) {
   );
 
   if (!user.isEmailVerified || verificationExpired) {
-    reply.code(403).send({
+    return {
       error: 'EmailVerificationRequired',
       message: 'Email verification is required before continuing',
-    });
-    return false;
+    };
   }
 
-  return true;
+  return null;
+}
+
+function ensureActiveUser(user, reply) {
+  const problem = accountProblem(user);
+  if (!problem) return true;
+  reply.code(403).send(problem);
+  return false;
 }
 
 // Browser session authentication plus separate ctx_ API token support.
@@ -611,6 +633,8 @@ const requireEditor = requireRole(['editor', 'admin', 'owner']);
 const requireAuthor = requireRole(['author', 'editor', 'admin', 'owner']);
 
 module.exports = {
+  accountProblem,
+  isBillingWriteRestricted,
   isApiTokenHeader,
   tenantContext,
   authenticate,

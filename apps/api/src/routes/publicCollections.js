@@ -21,6 +21,7 @@ const {
 
 const DEFAULT_CACHE_TTL_MS = 60 * 1000;
 const cacheStore = new Map();
+let nextSweepAt = 0;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 60;
 
@@ -159,9 +160,17 @@ function setReadCache(key, value) {
 }
 
 function setCache(key, value, ttl = DEFAULT_CACHE_TTL_MS) {
+  const now = Date.now();
+  // Queries that are never repeated would otherwise stay in memory for good.
+  if (now >= nextSweepAt) {
+    for (const [staleKey, { expiresAt }] of cacheStore) {
+      if (expiresAt < now) cacheStore.delete(staleKey);
+    }
+    nextSweepAt = now + DEFAULT_CACHE_TTL_MS;
+  }
   cacheStore.set(key, {
     value,
-    expiresAt: Date.now() + ttl
+    expiresAt: now + ttl
   });
 }
 

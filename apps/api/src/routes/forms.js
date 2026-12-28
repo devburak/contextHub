@@ -10,6 +10,7 @@ const {
   updateFormSchema,
   formListQuerySchema
 } = require('../services/formValidation');
+const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
 
 /**
  * Form routes for admin panel
@@ -23,6 +24,7 @@ async function formRoutes(fastify) {
    * List all forms with filters
    */
   fastify.get('/forms', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -49,13 +51,19 @@ async function formRoutes(fastify) {
 
       const { status, search, page, limit } = queryValidation.data;
       
+      const publishedOnly = readsPublishedOnly(request);
       const result = await formService.list({
         tenantId: request.tenantId,
-        filters: { status, search },
+        filters: publishedOnly ? { status: 'published', publicOnly: true, search } : { status, search },
         pagination: { page, limit }
       });
-      
-      return reply.send(result);
+      if (!publishedOnly) return reply.send(result);
+
+      // The settings of a form hold e-mail addresses and webhooks. A website only has to name it.
+      return reply.send({
+        ...result,
+        items: result.items.map(({ _id, slug, title, description }) => ({ id: _id, slug, title, description }))
+      });
     } catch (error) {
       request.log.error({ err: error }, 'Failed to list forms');
       return reply.code(500).send({ 

@@ -53,9 +53,11 @@ ContextHub Cloud:
 
 Weights are relative, not percentages. Two candidates with weights `1` and `3` receive approximately 25% and 75% of eligible decisions over enough traffic.
 
+A weight of `0` switches the experience off. Days, hours, and excluded dates of a schedule are read in its `timezone`, which defaults to `UTC`.
+
 ## Frequency caps
 
-An experience may define maximum views per session, day, week, month, or lifetime and may reset on conversion. The current public evaluator enforces session, day, and total from a client-supplied flat numeric `seenCaps` map. For cap key `summer-offer`, the keys are `summer-offer`, `summer-offer:YYYY-MM-DD`, and `summer-offer:total`. The promo SDK applies session, daily, and total checks in the browser from the returned frequency policy; direct clients that use server-side checks must maintain and send the map consistently.
+An experience may define maximum views per session, day, week, month, or lifetime and may reset on conversion. The public evaluator enforces every limit from a client-supplied flat numeric `seenCaps` map. For cap key `summer-offer`, the keys are `summer-offer`, `summer-offer:YYYY-MM-DD`, `summer-offer:YYYY-Www` (ISO week), `summer-offer:YYYY-MM`, and `summer-offer:total`; dates are in UTC. The promo SDK applies the same limits in the browser; direct clients that use server-side checks must maintain and send the map consistently.
 
 Frequency controls improve experience quality but are not an authorization boundary. A client can alter local counters, so never use them to enforce entitlements or billing.
 

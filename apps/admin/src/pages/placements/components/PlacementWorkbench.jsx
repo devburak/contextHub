@@ -104,7 +104,7 @@ export default function PlacementWorkbench({ placement }) {
   return (
     <aside className="lg:sticky lg:top-6 h-fit rounded-lg border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-200 p-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Placement Workbench</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Kampanya önizleme</p>
         <h2 className="mt-1 text-lg font-semibold text-slate-950">Preview, debug ve cache görünürlüğü</h2>
       </div>
 
@@ -133,7 +133,7 @@ export default function PlacementWorkbench({ placement }) {
       <div className="p-4">
         {experiences.length > 0 && (
           <div className="mb-4">
-            <label className="mb-1 block text-xs font-medium text-slate-500">Experience</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Varyant</label>
             <select
               value={selectedIndex}
               onChange={(event) => setSelectedIndex(Number(event.target.value))}
@@ -141,7 +141,7 @@ export default function PlacementWorkbench({ placement }) {
             >
               {experiences.map((item, index) => (
                 <option key={item._id || item.id || index} value={index}>
-                  {item.name || `Experience ${index + 1}`}
+                  {item.name || `Varyant ${index + 1}`}
                 </option>
               ))}
             </select>
@@ -182,7 +182,7 @@ function PresentationPreview({ placement, experience }) {
   const [mode, setMode] = useState('render');
 
   if (!experience) {
-    return <EmptyState title="Preview için experience yok" description="Önce en az bir experience ekleyin." />;
+    return <EmptyState title="Önizlenecek varyant yok" description="Önce en az bir varyant ekleyin." />;
   }
 
   const content = getExperienceContent(experience);
@@ -418,7 +418,7 @@ function DebugResult({ result }) {
   return (
     <div className="space-y-3">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-        <p className="text-xs font-medium text-slate-500">Selected experience</p>
+        <p className="text-xs font-medium text-slate-500">Seçilen varyant</p>
         {result.selected ? (
           <div className="mt-2 flex items-start gap-2">
             <CheckCircle2 size={16} className="mt-0.5 text-emerald-600" />
@@ -428,7 +428,7 @@ function DebugResult({ result }) {
             </div>
           </div>
         ) : (
-          <p className="mt-2 text-sm text-slate-600">Uygun experience yok.</p>
+          <p className="mt-2 text-sm text-slate-600">Uygun varyant yok.</p>
         )}
       </div>
 
@@ -453,7 +453,7 @@ function DebugResult({ result }) {
             ))}
           </div>
         ) : (
-          <p className="text-sm text-slate-500">Elenecek experience yok.</p>
+          <p className="text-sm text-slate-500">Elenen varyant yok.</p>
         )}
       </div>
     </div>

@@ -335,7 +335,10 @@ class UserService {
     }
 
     if (String(membership.roleId) !== String(resolvedRole._id)) {
-      assertCanGrant(operator, resolvedRole);
+      assertCanGrant(operator, {
+        permissions: roleService.permissionsOf(resolvedRole),
+        level: resolvedRole.level,
+      });
     }
 
     const isOwner = membership.role === ROLE_KEYS.OWNER;

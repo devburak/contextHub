@@ -50,10 +50,10 @@ export default function PlacementEdit() {
         await api.put(`/placements/${id}`, placement);
       }
 
-      alert('Yerleşim başarıyla kaydedildi!');
+      alert('Kampanya başarıyla kaydedildi!');
     } catch (error) {
       console.error('Failed to save placement:', error);
-      alert('Yerleşim kaydedilemedi: ' + error.message);
+      alert('Kampanya kaydedilemedi: ' + error.message);
     } finally {
       setSaving(false);
     }
@@ -65,7 +65,7 @@ export default function PlacementEdit() {
       experiences: [
         ...placement.experiences,
         {
-          name: `Experience ${placement.experiences.length + 1}`,
+          name: `Varyant ${placement.experiences.length + 1}`,
           status: 'active',
           weight: 100,
           priority: 50,
@@ -100,7 +100,7 @@ export default function PlacementEdit() {
 
   const handleDeleteExperience = (index) => {
     if (placement.experiences.length === 1) {
-      alert('Son deneyim silinemez');
+      alert('Son varyant silinemez');
       return;
     }
     
@@ -133,10 +133,10 @@ export default function PlacementEdit() {
           </Link>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">
-              {isNew ? 'Yeni Yerleşim' : 'Yerleşimi Düzenle'}
+              {isNew ? 'Yeni Kampanya' : 'Kampanyayı Düzenle'}
             </h1>
             <p className="text-gray-500 mt-1">
-              {isNew ? 'Yeni bir yerleşim oluşturun' : `Düzenleniyor: ${placement.name}`}
+              {isNew ? 'Yeni bir kampanya oluşturun' : `Düzenleniyor: ${placement.name}`}
             </p>
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function PlacementEdit() {
                   onChange={(e) => setPlacement({ ...placement, description: e.target.value })}
                   rows={3}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                  placeholder="Bu yerleşimi açıklayın..."
+                  placeholder="Bu kampanyayı açıklayın..."
                 />
               </div>
             </div>
@@ -244,27 +244,27 @@ export default function PlacementEdit() {
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="flex justify-between items-center mb-4">
               <div>
-                <h2 className="text-lg font-semibold">Deneyimler</h2>
-                <p className="mt-1 text-sm text-gray-500">Her deneyim kanal, içerik ve davranış adımlarından oluşur.</p>
+                <h2 className="text-lg font-semibold">Varyantlar</h2>
+                <p className="mt-1 text-sm text-gray-500">Her varyant kanal, içerik ve davranış adımlarından oluşur.</p>
               </div>
               <button
                 onClick={handleAddExperience}
                 className="flex items-center gap-2 px-3 py-2 text-sm bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100"
               >
                 <Plus size={18} />
-                Deneyim Ekle
+                Varyant Ekle
               </button>
             </div>
 
             {placement.experiences.length === 0 ? (
               <div className="text-center py-12 text-gray-500">
-                <p className="mb-4">Henüz deneyim yok. Başlamak için bir tane ekleyin.</p>
+                <p className="mb-4">Henüz varyant yok. Başlamak için bir tane ekleyin.</p>
                 <button
                   onClick={handleAddExperience}
                   className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
                 >
                   <Plus size={20} />
-                  İlk Deneyimi Ekle
+                  İlk Varyantı Ekle
                 </button>
               </div>
             ) : (

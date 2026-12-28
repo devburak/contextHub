@@ -39,12 +39,7 @@ export class ContextHubPlacement {
         headers: this.tracker.getHeaders(),
         body: JSON.stringify({
           placement: placementSlug,
-          context: {
-            ...context,
-            path: window.location.pathname,
-            referrer: document.referrer,
-            ...this.tracker.getDeviceInfo()
-          }
+          context: this.tracker.getDecisionContext(context)
         })
       });
 

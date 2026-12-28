@@ -102,7 +102,7 @@ async function apiTokenRoutes(fastify) {
         });
       }
 
-      const tokens = await ApiToken.find({ tenantId })
+      const tokens = await ApiToken.find({ tenantId, managedBy: null })
         .select('-hash') // Don't return the hash
         .populate('createdBy', 'name email')
         .sort({ createdAt: -1 });
@@ -300,7 +300,7 @@ async function apiTokenRoutes(fastify) {
         });
       }
 
-      const token = await ApiToken.findOne({ _id: tokenId, tenantId });
+      const token = await ApiToken.findOne({ _id: tokenId, tenantId, managedBy: null });
 
       if (!token) {
         return reply.code(404).send({
@@ -379,7 +379,7 @@ async function apiTokenRoutes(fastify) {
         });
       }
 
-      const token = await ApiToken.findOne({ _id: tokenId, tenantId });
+      const token = await ApiToken.findOne({ _id: tokenId, tenantId, managedBy: null });
 
       if (!token) {
         return reply.code(404).send({

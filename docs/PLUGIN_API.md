@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `9`
+- API revision: `13`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -72,6 +72,9 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   settings,
   secrets, // only with tenant.secrets.manage
   apiTokens, // only with tenant.api-tokens.issue
+  sessions, // only with user.sessions.read, only in the API process
+  siteTokens, // only with tenant.site-tokens.manage, only in the API process
+  ownerNotices, // only with tenant.owners.notify
   log,
 }
 ```
@@ -182,6 +185,96 @@ token listesinde gorunur ve oradan silinir.
 Yayinlama yetkisi olmayan (`canPublish: false`) token, yazma route'larina varsayilan
 olarak erisemez. Ziyaretcinin gordugu hicbir seyi degistirmeyen bir plugin route'u
 bunu Fastify route config'inde bildirir: `config: { allowsDraftWrites: true }`.
+
+API revision 10, `user.sessions.read` capability'si ile `context.sessions` facade'ini
+ekler. Plugin bununla panel oturumunu kendi sunucusuna tasir:
+
+```js
+app.post('/open', { preHandler: context.sessions.guard }, async (request) => {
+  const { reference, tenantId } = context.sessions.open(request)
+})
+const session = await context.sessions.read(reference, { tenantId })
+// null | { user, expiresAt, tenants: [{ id, name, slug, plan, permissions, writable }] }
+```
+
+`guard`, aktif tenant'i ne olursa olsun giris yapmis her kullaniciyi kabul eder.
+`reference` imzalidir ve panel API'sinde oturum yerine gecmez. Tenant degistirince
+bozulmaz; cikis, hesabin kapanmasi veya panel oturumunun suresinin dolmasiyla `read`
+`null` doner. `permissions` yalniz plugin'in kendi manifest izinlerini tasir ve her
+cagrida guncel rolden okunur.
+
+Ayni revision'da manifest su istege bagli alanlari alir:
+
+- `permissionGroup`: `{ label, permissions: { izin: etiket } }`. Izinler panelin Roller
+  sayfasinda bu adla gorunur ve ozel rollere verilebilir.
+- `rolePermissions`: `{ admin: [...], editor: [...] }`. Plugin yukluyken sistem rollerine
+  eklenir; ozel roller degismez.
+- `roles`: `[{ key, name, description, baseRole, permissions }]`. Yeni bir sistem rolu.
+  `baseRole` rolunun seviyesini ve izinlerini alir, `owner` olamaz.
+
+Bu alanlar yalniz `permissions` icinde bildirilen izinleri kullanabilir.
+
+API revision 11, `tenant.site-tokens.manage` capability'si ile `context.siteTokens`
+facade'ini ekler. `user.sessions.read` capability'sini de ister. Bir kisiye degil bir
+web sitesine ait API token'lari icindir:
+
+```js
+const issued = await context.siteTokens.issue({
+  session, tenantId, reference, permission, uses, name,
+}) // null | { id, token, uses }
+const changed = await context.siteTokens.setUses({ session, tenantId, reference, permission, uses })
+const { revoked } = await context.siteTokens.revoke({ tenantId, reference })
+```
+
+- `session`, `context.sessions.open` ile alinan referanstir; oturum bittiyse sonuc `null`
+  olur. Kisi, plugin'in bildirdigi `permission` iznine sahip olmalidir.
+- `reference` plugin'in site kimligidir. Yeni token ayni `reference` icin oncekini bitirir.
+- Token'in suresi yoktur ve onu baslatan kisinin hesabina bagli degildir. Panelin token
+  listesinde gorunmez, yalniz plugin degistirir ve bitirir.
+- Token her zaman yayindaki icerigi, kategori, etiket, galeri ve marka bilgisini okur.
+  `GET /api/placements` ona yalniz aktif placement'larin adini ve gorunum turlerini verir.
+  `uses` bunu genisletir: `forms:submit` form gonderir, bir plugin izni ise o izni isteyen
+  route'u acar. Kisi kendisinde olmayan bir plugin iznini veremez.
+- Site sunucusu form gonderirken ziyaretcinin adresini `X-Visitor-IP`, tarayici bilgisini
+  `User-Agent` ve `Accept-Language` ile iletir. Gonderim sinirlari boylece ziyaretci basina
+  isler. `X-Visitor-IP` baska token'larda dikkate alinmaz.
+- Hatalarin `code` alani `EXTENSION_SITE_TOKEN_` ile baslar: `INVALID`, `FORBIDDEN`,
+  `USE_NOT_HELD`, `NOT_FOUND`, `USE_UNAVAILABLE`.
+
+Bu token'lar yalniz bunu bildiren route'lara erisir. Bir plugin route'u bunu Fastify route
+config'inde yapar: `config: { tokenUse: 'plugin.permission' }`.
+
+API revision 12, `context.sessions.read` cagrisina `grantable` secenegini ekler ve
+`tenant.site-tokens.manage` capability'sini ister. Plugin, kisinin hangi izinleri bir site
+token'ina verebilecegini token istemeden once ogrenir:
+
+```js
+const session = await context.sessions.read(reference, { grantable: ['other-plugin.permission'] })
+session.tenants[0].grantable // kisinin sahip oldugu izinler; yuklu olmayan plugin'inki cikmaz
+```
+
+Ayni revision site token'larina `media:list` kullanimini ekler: `GET /api/media` bu
+token'a yalniz aktif ve herkese acik gorselleri, saklama bilgisi olmadan dondurur. Medya
+kutuphanesinde yayinlanmamis iceriklerin gorselleri de bulundugu icin `published:read`
+bunu kapsamaz. Veren kiside `media:view` izni olmalidir.
+
+API revision 13, `tenant.owners.notify` capability'si ile `context.ownerNotices`
+facade'ini ekler. Plugin, tenant sahiplerine hesaplariyla ilgili bir e-posta yollar:
+
+```js
+const { recipients, delivered } = await context.ownerNotices.send({
+  tenantId,
+  messages: {
+    tr: { subject, paragraphs: ['...'], action: { label: 'Planlari gor', path: '/faturalandirma' } },
+    en: { subject, paragraphs: ['...'] },
+  },
+})
+```
+
+- Metni plugin yazar, alicilari core secer: aktif sahipler ve farkliysa fatura e-postasi.
+  Plugin hicbir adresi gormez. Herkese kendi dilindeki metin gider.
+- `paragraphs` duz metindir. `action` istege baglidir ve yalniz panelin bir sayfasina gider.
+- Ayni bildirimin iki kez gitmemesi plugin'in sorumlulugudur.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

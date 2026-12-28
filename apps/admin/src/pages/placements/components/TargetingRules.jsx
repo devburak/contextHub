@@ -189,7 +189,7 @@ export default function TargetingRules({ targeting = {}, onChange }) {
           User Authentication
         </label>
         <select
-          value={targeting.requireAuth || 'any'}
+          value={String(targeting.requireAuth ?? 'any')}
           onChange={(e) => handleUpdate('requireAuth', e.target.value === 'any' ? undefined : e.target.value === 'true')}
           className="w-full px-3 py-2 border border-gray-300 rounded-lg"
         >

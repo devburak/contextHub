@@ -10,8 +10,10 @@ const {
   decisionContextSchema,
   trackEventSchema,
   batchTrackSchema,
-  experienceSchema
+  experienceSchema,
+  parsePartial
 } = require('../services/placementValidation');
+const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
 
 const looseObjectSchema = {
   type: 'object',
@@ -71,6 +73,14 @@ const placementDecisionSchema = {
   }
 };
 
+/** What a website needs to let its editor choose a placement. Rules and statistics stay out. */
+const placementChoice = ({ _id, slug, name, experiences = [] }) => ({
+  id: _id,
+  slug,
+  name,
+  variants: [...new Set(experiences.filter(({ status }) => status === 'active').map(({ ui }) => ui?.variant || 'modal'))]
+});
+
 const publicPlacementDetailsSchema = {
   type: 'object',
   properties: {
@@ -126,17 +136,20 @@ async function placementRoutes(fastify) {
    * List placements
    */
   fastify.get('/placements', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate]
   }, async (request, reply) => {
     try {
       const params = placementListQuerySchema.parse(request.query);
+      const publishedOnly = readsPublishedOnly(request);
       
       const result = await placementService.listPlacements({
         tenantId: request.tenantId,
-        ...params
+        ...params,
+        ...(publishedOnly ? { status: 'active' } : {})
       });
 
-      return result;
+      return publishedOnly ? { ...result, placements: result.placements.map(placementChoice) } : result;
     } catch (error) {
       if (error.name === 'ZodError') {
         return reply.code(400).send({ error: error.errors });
@@ -194,7 +207,7 @@ async function placementRoutes(fastify) {
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     try {
-      const data = updatePlacementSchema.parse(request.body);
+      const data = parsePartial(updatePlacementSchema, request.body);
       
       const placement = await placementService.updatePlacement({
         tenantId: request.tenantId,
@@ -310,7 +323,7 @@ async function placementRoutes(fastify) {
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     try {
-      const experienceData = experienceSchema.partial().parse(request.body);
+      const experienceData = parsePartial(experienceSchema.partial(), request.body);
       
       const experience = await placementService.updateExperience({
         tenantId: request.tenantId,

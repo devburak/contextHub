@@ -89,6 +89,8 @@ function resolveJwtSecret() {
 const jwtPlugin = fp(async function (app) {
   const secret = resolveJwtSecret();
   app.register(jwt, { secret });
+  // Keys for other purposes, so that nothing signed with them passes as a session.
+  app.decorate('deriveKey', (purpose) => crypto.createHmac('sha256', secret).update(purpose).digest());
   // Keep legacy route registrations working while delegating to the same
   // cookie-aware authentication middleware used by the rest of the API.
   app.decorate('authenticate', async function (request, reply) {

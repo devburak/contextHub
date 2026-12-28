@@ -52,6 +52,8 @@ import {
   setActiveTenantId as setApiActiveTenantId,
   setCsrfToken,
 } from './lib/api.js'
+import { identityOf, getSessionIdentity, sameIdentity, setSessionIdentity } from './lib/sessionGuard.js'
+import SessionConflictDialog from './components/SessionConflictDialog.jsx'
 import { adminPluginPages } from './plugins/registry.jsx'
 import { loginPathFor, requestedReturnTo, returnToFromLocation, tenantSelectionPathFor } from './lib/returnTo.js'
 
@@ -107,6 +109,7 @@ function App() {
     setPendingTenantSelection(false)
     setApiActiveTenantId(null)
     setCsrfToken(null)
+    setSessionIdentity(null)
   }, [])
 
   const applyAuthResult = useCallback((authResult) => {
@@ -129,10 +132,16 @@ function App() {
     if (csrfToken) {
       setCsrfToken(csrfToken)
     }
+    setSessionIdentity(identityOf(authResult))
   }, [updateMemberships])
 
   const refreshSession = useCallback(async () => {
     const { data } = await authAPI.session()
+    // Another tab may have moved the session. Applying it here would carry the
+    // open page, with what is written on it, over to a different tenant.
+    if (getSessionIdentity() && !sameIdentity(getSessionIdentity(), identityOf(data))) {
+      throw new Error('The session belongs to a different user or tenant')
+    }
     applyAuthResult(data)
     return data
   }, [applyAuthResult])
@@ -219,6 +228,7 @@ function App() {
     if (options.activate) {
       setActiveTenantId(membership.tenantId)
       setApiActiveTenantId(membership.tenantId)
+      setSessionIdentity({ ...getSessionIdentity(), tenantId: String(membership.tenantId) })
       setPendingTenantSelection(false)
     }
   }, [memberships, updateMemberships])
@@ -443,6 +453,12 @@ function App() {
             <Route path="*" element={<RedirectKeepingPage pathFor={(returnTo) => returnTo || '/'} from={requestedReturnTo} />} />
           </Routes>
         )}
+          <SessionConflictDialog
+            user={user}
+            membership={activeMembership}
+            onReturn={selectTenant}
+            onSignIn={clearAuthState}
+          />
         </AuthContext.Provider>
       </ToastProvider>
     </BrowserRouter>

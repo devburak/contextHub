@@ -306,7 +306,7 @@ export default function Tenants() {
                         <span className="text-sm font-medium text-gray-700">
                           {t('tenant.role_label', {
                             // Rol adı özel (custom) olabilir; bilinen bir rol değilse ham değeri göster.
-                            role: t(`role.${membership.role}`, { defaultValue: membership.role }),
+                            role: t(`role.${membership.role}`, { defaultValue: membership.roleMeta?.name || membership.role }),
                           })}
                         </span>
                         <span className="text-xs uppercase tracking-wide text-gray-500">

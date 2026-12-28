@@ -4,8 +4,9 @@ const { checkRequestLimit } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
-const { extractTrustedClientIp } = require('../services/clientIp');
+const { extractTrustedClientIp, normalizeIp } = require('../services/clientIp');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
+const { SUBMIT_FORMS, allowsUse, isLimitedToken } = require('../lib/tokenUses');
 
 /**
  * Rate limiting configuration for form submissions
@@ -329,6 +330,16 @@ async function enforceRateLimit(tenantId, identifier = 'anonymous') {
 }
 
 /**
+ * The server of a website sends the forms of all its visitors from one address, so it
+ * names the visitor. Anybody else could name any address to get around the limits, so
+ * only a token that was issued to a website is believed.
+ */
+function submitterIp(request) {
+  const visitorIp = isLimitedToken(request.apiToken) ? normalizeIp(request.headers['x-visitor-ip']) : null;
+  return visitorIp || extractTrustedClientIp(request);
+}
+
+/**
  * Validate API key and extract tenant ID
  */
 async function validateApiKey(request, reply) {
@@ -378,7 +389,7 @@ async function validateApiKey(request, reply) {
     : ['read'];
 
   // Check if token has write scope
-  if (!scopes.includes('write')) {
+  if (isLimitedToken(apiToken) ? !allowsUse(apiToken, SUBMIT_FORMS) : !scopes.includes('write')) {
     return reply.code(403).send({
       error: 'InsufficientPermissions',
       message: 'API key does not have write permission'
@@ -395,6 +406,11 @@ async function validateApiKey(request, reply) {
   }
   request.apiTokenUsageAuthorized = true;
 }
+
+// Texts are a string or a map of languages. A response schema drops every key that it
+// does not name, so an object with free keys has to allow them.
+const openObject = (description) => ({ type: 'object', additionalProperties: true, description });
+const i18nText = (description) => ({ anyOf: [{ type: 'string' }, openObject(), { type: 'null' }], description });
 
 /**
  * Public form routes
@@ -433,9 +449,10 @@ async function publicFormRoutes(fastify) {
               type: 'object',
               properties: {
                 id: { type: 'string', description: 'Form ID' },
-                title: { type: 'object', description: 'Multilingual title' },
-                description: { type: 'object', description: 'Multilingual description' },
+                title: i18nText('Multilingual title'),
+                description: i18nText('Multilingual description'),
                 slug: { type: 'string', description: 'Form slug' },
+                visibility: { type: 'string', description: 'Who may fill the form in (public, authenticated)' },
                 fields: {
                   type: 'array',
                   description: 'Form fields with complete rendering information',
@@ -445,13 +462,13 @@ async function publicFormRoutes(fastify) {
                       id: { type: 'string', description: 'Field unique ID' },
                       type: { type: 'string', description: 'Field type (text, email, select, etc.)' },
                       name: { type: 'string', description: 'Field name for form submission' },
-                      label: { type: 'object', description: 'Multilingual label' },
-                      placeholder: { type: 'object', description: 'Multilingual placeholder' },
-                      helpText: { type: 'object', description: 'Multilingual help text' },
+                      label: i18nText('Multilingual label'),
+                      placeholder: i18nText('Multilingual placeholder'),
+                      helpText: i18nText('Multilingual help text'),
                       required: { type: 'boolean', description: 'Is field required' },
-                      validation: { type: 'object', description: 'Validation rules (min, max, pattern, etc.)' },
+                      validation: openObject('Validation rules (min, max, pattern, etc.)'),
                       options: { type: 'array', description: 'Options for select/radio/checkbox fields' },
-                      conditionalLogic: { type: 'object', description: 'Conditional display logic' },
+                      conditionalLogic: openObject('Conditional display logic'),
                       defaultValue: { description: 'Default value' },
                       order: { type: 'number', description: 'Display order' },
                       width: { type: 'string', description: 'Field width (full, half, third, quarter)' },
@@ -465,8 +482,8 @@ async function publicFormRoutes(fastify) {
                 settings: {
                   type: 'object',
                   properties: {
-                    submitButtonText: { type: 'object', description: 'Multilingual submit button text' },
-                    successMessage: { type: 'object', description: 'Multilingual success message' },
+                    submitButtonText: i18nText('Multilingual submit button text'),
+                    successMessage: i18nText('Multilingual success message'),
                     redirectUrl: { type: 'string', description: 'Redirect URL after submission' },
                     enableCaptcha: { type: 'boolean', description: 'Is CAPTCHA enabled' },
                     requireAuth: { type: 'boolean', description: 'Does form require authentication' }
@@ -608,10 +625,7 @@ async function publicFormRoutes(fastify) {
           type: 'object',
           properties: {
             success: { type: 'boolean' },
-            message: {
-              type: 'object',
-              description: 'Success message in multiple languages'
-            },
+            message: i18nText('Success message in multiple languages'),
             responseId: {
               type: 'string',
               description: 'Created response ID'
@@ -661,7 +675,7 @@ async function publicFormRoutes(fastify) {
       if (reply.sent) return reply;
 
       // Extract client identification signals
-      const ip = extractTrustedClientIp(request);
+      const ip = submitterIp(request);
       const userAgent = request.headers['user-agent'] || '';
       const acceptLanguage = request.headers['accept-language'] || '';
 

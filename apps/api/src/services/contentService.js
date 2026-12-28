@@ -13,6 +13,7 @@ const { triggerWebhooksForTenant } = require('../lib/webhookTrigger')
 const { sanitizeHtmlContent } = require('../utils/htmlSanitizer')
 const contentMarkdown = require('./contentMarkdown/queue')
 const { assertDraftWrite, createPublishPermissionError } = require('../lib/publishPermission')
+const { containsText } = require('../lib/searchPattern')
 
 const ObjectId = mongoose.Types.ObjectId
 
@@ -455,7 +456,8 @@ async function createContent({ tenantId, userId, payload, featureFlags = {}, dra
   return document.toObject()
 }
 
-async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {}, draftsOnly = false }) {
+// `onSaved` receives the status before and after a successful update.
+async function updateContent({ tenantId, contentId, userId, payload, featureFlags = {}, draftsOnly = false, onSaved }) {
   if (!ObjectId.isValid(contentId)) {
     throw new Error('Invalid content id')
   }
@@ -650,6 +652,7 @@ async function updateContent({ tenantId, contentId, userId, payload, featureFlag
     console.error('[domainEvents] Failed to emit event', error)
   }
 
+  onSaved?.({ previousStatus: existing.status, status: updated.status })
   return updated.toObject()
 }
 
@@ -872,10 +875,6 @@ function buildDateRangeFilter(from, to) {
   return Object.keys(range).length ? range : null
 }
 
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function resolvePagination({ page = 1, limit = 20 } = {}) {
   const safePage = Number(page)
   const requestedLimit = Number(limit)
@@ -911,7 +910,7 @@ function parseNameFilter(value, label) {
   if (typeof value !== 'string' || !value.trim() || value.length > 200) {
     throw new Error(`${label} must be a non-empty string of at most 200 characters`)
   }
-  return new RegExp(escapeRegExp(value.trim()), 'i')
+  return containsText(value.trim())
 }
 
 function normalizeCustomFilterValue(value) {
@@ -941,7 +940,7 @@ async function resolveCustomSearchContentIds({ tenantId, search }) {
     return []
   }
 
-  const valuePattern = new RegExp(escapeRegExp(normalised), 'i')
+  const valuePattern = containsText(normalised)
   const rows = await ContentCustomFieldIndex.find({
     tenantId,
     key: { $in: keys },
@@ -1151,7 +1150,7 @@ async function listContents({ tenantId, filters = {}, pagination = {}, view = 's
   if (search) {
     const normalised = search.trim().split(/\s+/).join(' ')
     const customSearchContentIds = await resolveCustomSearchContentIds({ tenantId, search: normalised })
-    const searchPattern = new RegExp(escapeRegExp(normalised), 'i')
+    const searchPattern = containsText(normalised)
     const exactSlug = normalised.toLowerCase()
     query.$or = [
       { title: searchPattern },
