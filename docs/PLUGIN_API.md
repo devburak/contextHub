@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `11`
+- API revision: `12`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -241,6 +241,20 @@ const { revoked } = await context.siteTokens.revoke({ tenantId, reference })
 
 Bu token'lar yalniz bunu bildiren route'lara erisir. Bir plugin route'u bunu Fastify route
 config'inde yapar: `config: { tokenUse: 'plugin.permission' }`.
+
+API revision 12, `context.sessions.read` cagrisina `grantable` secenegini ekler ve
+`tenant.site-tokens.manage` capability'sini ister. Plugin, kisinin hangi izinleri bir site
+token'ina verebilecegini token istemeden once ogrenir:
+
+```js
+const session = await context.sessions.read(reference, { grantable: ['other-plugin.permission'] })
+session.tenants[0].grantable // kisinin sahip oldugu izinler; yuklu olmayan plugin'inki cikmaz
+```
+
+Ayni revision site token'larina `media:list` kullanimini ekler: `GET /api/media` bu
+token'a yalniz aktif ve herkese acik gorselleri, saklama bilgisi olmadan dondurur. Medya
+kutuphanesinde yayinlanmamis iceriklerin gorselleri de bulundugu icin `published:read`
+bunu kapsamaz. Veren kiside `media:view` izni olmalidir.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

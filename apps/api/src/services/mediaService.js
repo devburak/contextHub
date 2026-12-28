@@ -1194,6 +1194,7 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
     mimeType,
     tags = [],
     status = 'active',
+    publicOnly = false,
   } = filters
 
   const page = Math.max(Number(pagination.page || 1), 1)
@@ -1206,6 +1207,9 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
   }
   if (mimeType) {
     query.mimeType = new RegExp(`^${mimeType}`)
+  }
+  if (publicOnly) {
+    query.isPublic = { $ne: false }
   }
   if (Array.isArray(tags) && tags.length) {
     query.tags = { $all: tags.map((tag) => tag.toLowerCase()) }
@@ -1222,6 +1226,7 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
 
       query.$or = [
         { originalName: regex },
+        { altText: regex },
         { fileName: regex },
         { description: regex },
         { caption: regex },
@@ -1244,6 +1249,24 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
       limit,
       hasMore,
     },
+  }
+}
+
+/** The images that a website may show, without anything about where or by whom they are stored. */
+async function listPublicImages({ tenantId, search, pagination }) {
+  const { items, ...rest } = await listMedia({
+    tenantId,
+    filters: { search, mimeType: 'image/', publicOnly: true },
+    pagination,
+  })
+  return {
+    ...rest,
+    items: items.map(({ _id, url, thumbnailUrl, originalName, altText, width, height, mimeType, variants = [] }) => ({
+      _id, url, thumbnailUrl, originalName, altText, width, height, mimeType,
+      variants: variants.map((variant) => ({
+        name: variant.name, url: variant.url, width: variant.width, height: variant.height,
+      })),
+    })),
   }
 }
 
@@ -1501,6 +1524,7 @@ module.exports = {
   registerExistingMedia,
   createExternalMedia,
   listMedia,
+  listPublicImages,
   updateMediaMetadata,
   deleteMedia,
   bulkDeleteMedia,

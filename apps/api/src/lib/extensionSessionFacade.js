@@ -4,6 +4,7 @@ const { User } = require('@contexthub/common');
 const tenantContext = require('@contexthub/common/src/tenantContext');
 const { authenticateWithoutTenant, accountProblem, isBillingWriteRestricted } = require('../middleware/auth');
 const { getActiveMembershipDetails } = require('../services/authService');
+const roleService = require('../services/roleService');
 const tokenBlacklist = require('../services/tokenBlacklist');
 
 class ExtensionSessionFacadeError extends Error {
@@ -65,13 +66,24 @@ function createSessionResolver({ signingKey }) {
  * signed reference that is of no use to the panel's API, and asks here what the
  * person may do now. The reference ends with the panel session it came from.
  */
-function createExtensionSessionFacade(manifest, { resolver }) {
-  const declared = manifest.permissions;
-
-  function permissionsIn(membership) {
-    if (membership.role === 'owner') return [...declared];
+function createExtensionSessionFacade(manifest, {
+  resolver,
+  knownPermissions = () => roleService.listExtensionPermissions().flatMap(({ permissions }) => [...permissions]),
+}) {
+  function heldIn(membership, permissions) {
+    if (membership.role === 'owner') return [...permissions];
     const held = new Set(membership.permissions);
-    return declared.filter((permission) => held.has(permission));
+    return permissions.filter((permission) => held.has(permission));
+  }
+
+  /** The permissions of installed plugins among `requested`, which site tokens can carry. */
+  function grantablePermissions(requested) {
+    if (!manifest.capabilities.includes('tenant.site-tokens.manage')) {
+      throw new ExtensionSessionFacadeError('grantable requires tenant.site-tokens.manage');
+    }
+    if (!Array.isArray(requested)) throw new ExtensionSessionFacadeError('grantable must be a list');
+    const known = new Set(knownPermissions());
+    return requested.filter((permission) => known.has(permission));
   }
 
   return Object.freeze({
@@ -86,8 +98,12 @@ function createExtensionSessionFacade(manifest, { resolver }) {
       return Object.freeze({ reference: resolver.encode(claims), tenantId: claims.tenantId || null });
     },
 
-    /** Null once the session has ended. With `tenantId` only that tenant is looked up. */
-    async read(reference, { tenantId } = {}) {
+    /**
+     * Null once the session has ended. With `tenantId` only that tenant is looked up. With
+     * `grantable`, each tenant tells which of these permissions the person could pass on.
+     */
+    async read(reference, { tenantId, grantable } = {}) {
+      const passable = grantable === undefined ? null : grantablePermissions(grantable);
       const session = await resolver.resolve(reference, { tenantId });
       if (!session) return null;
       const { user, expiresAt, memberships } = session;
@@ -96,7 +112,8 @@ function createExtensionSessionFacade(manifest, { resolver }) {
         name: membership.tenant.name,
         slug: membership.tenant.slug,
         plan: { slug: membership.tenant.plan, name: membership.tenant.planName },
-        permissions: permissionsIn(membership),
+        permissions: heldIn(membership, manifest.permissions),
+        ...(passable && { grantable: heldIn(membership, passable) }),
         writable: !await isBillingWriteRestricted(membership.tenantId),
       })));
       return {

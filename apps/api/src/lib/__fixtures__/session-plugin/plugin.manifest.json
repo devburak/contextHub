@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "coreVersionRange": ">=0.1.0 <0.2.0",
   "apiVersion": 1,
-  "apiRevision": 11,
+  "apiRevision": 12,
   "adminApiVersion": 1,
   "adminApiRevision": 1,
   "eventSchemaVersion": 1,

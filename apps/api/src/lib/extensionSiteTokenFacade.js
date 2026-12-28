@@ -4,7 +4,8 @@ const tenantContext = require('@contexthub/common/src/tenantContext');
 const { createApiToken, deleteManagedTokens, updateTokenUses } = require('../services/apiTokenService');
 const edgeGatewaySyncService = require('../services/edgeGatewaySyncService');
 const roleService = require('../services/roleService');
-const { CORE_USES, READ_PUBLISHED, pluginPermissions } = require('./tokenUses');
+const { rbac } = require('@contexthub/common');
+const { CORE_USES, LIST_IMAGES, READ_PUBLISHED, pluginPermissions } = require('./tokenUses');
 
 const REFERENCE_PATTERN = /^[\w-]{1,64}$/;
 
@@ -64,9 +65,13 @@ function createExtensionSiteTokenFacade(manifest, {
     return { userId: resolved.user._id, holds };
   }
 
-  // Visitors may read and send forms anyway, so only permissions of plugins are passed on.
+  // Visitors may read and send forms anyway, so nobody needs a permission to pass that on.
   function assertHeld(uses, { holds }) {
-    const missing = pluginPermissions(uses).filter((use) => !holds(use));
+    const needed = [
+      ...pluginPermissions(uses),
+      ...(uses.includes(LIST_IMAGES) ? [rbac.PERMISSIONS.MEDIA_VIEW] : []),
+    ];
+    const missing = needed.filter((permission) => !holds(permission));
     if (missing.length) {
       throw new ExtensionSiteTokenError(`the person does not have: ${missing.join(', ')}`, 'EXTENSION_SITE_TOKEN_USE_NOT_HELD');
     }
