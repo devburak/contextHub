@@ -228,7 +228,7 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       const { token } = (await site('issue', { session, uses: ['forms:submit', 'studio.search'] })).result;
       // Not even the highest role and scopes would open more.
       await common.ApiToken.updateOne({ tenantId: tenants[0]._id }, { $set: { role: 'owner', scopes: ['read', 'write', 'delete'], canPublish: true } });
-      for (const url of ['/forms', `/users?tenantId=${tenants[0]._id}`, '/placements', '/media', '/menus', '/tenant/brand-voice', '/api-tokens', '/tenant-settings', `/contents/${live._id}/versions`]) {
+      for (const url of [`/forms/${live._id}`, `/users?tenantId=${tenants[0]._id}`, '/placements', '/media', '/menus', '/tenant/brand-voice', '/api-tokens', '/tenant-settings', `/contents/${live._id}/versions`]) {
         expect([url, (await get(token, url)).statusCode]).toEqual([url, 403]);
       }
       const write = { payload: { title: 'x' } };
@@ -315,6 +315,34 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       const otherForm = await makeForm('other');
       expect(await submit(otherForm, other.token, '203.0.113.1', 'a')).toBe(201);
       expect(await submit(otherForm, other.token, '203.0.113.2', 'b')).toBe(429);
+    });
+
+    it('names the forms anybody may fill in and hands out their texts, but not their settings', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session })).result;
+      const field = {
+        id: 'topic', type: 'select', name: 'topic', label: { tr: 'Konu' }, order: 0, required: true, options: [{ value: 'a', label: { tr: 'A' } }],
+        validation: { errorMessage: { tr: 'Konu seçin' } }, conditionalLogic: { field: 'other', operator: 'equals', value: 'x' },
+      };
+      const make = (slug, more) => common.FormDefinition.create({
+        tenantId: tenants[0]._id, title: { tr: slug }, slug, status: 'published', fields: [field],
+        settings: { emailNotifications: { enabled: true, recipients: ['secret@example.test'] } }, ...more,
+      });
+      const form = await make('contact', { description: 'Plain text' });
+      await make('draft', { status: 'draft' });
+      await make('members', { visibility: 'authenticated' });
+      await make('signed-in', { settings: { requireAuth: true } });
+      await make('foreign', { tenantId: tenants[1]._id });
+
+      const list = await get(token, '/forms?status=draft');
+      expect(list.json().items).toEqual([{ id: String(form._id), slug: 'contact', title: { tr: 'contact' }, description: 'Plain text' }]);
+
+      const shown = await app.inject({ url: '/api/public/forms/contact', headers: { 'x-tenant-id': String(tenants[0]._id) } });
+      expect(shown.json().form).toMatchObject({
+        title: { tr: 'contact' }, description: 'Plain text', visibility: 'public', fields: [field],
+        settings: { submitButtonText: { tr: 'Gönder' }, successMessage: { tr: 'Gönderiminiz için teşekkürler!' } },
+      });
+      expect(shown.body).not.toContain('secret@');
     });
 
     it('sends forms and uses a plugin only while it has that use', async () => {
