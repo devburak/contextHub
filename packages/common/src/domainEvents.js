@@ -25,7 +25,10 @@ const DOMAIN_EVENT_TYPES = Object.freeze([
   'collection.deleted',
   'collection.entry.created',
   'collection.entry.updated',
-  'collection.entry.deleted'
+  'collection.entry.deleted',
+  'gallery.created',
+  'gallery.updated',
+  'gallery.deleted'
 ]);
 
 /**
@@ -34,7 +37,8 @@ const DOMAIN_EVENT_TYPES = Object.freeze([
  * 'form.created' | 'form.updated' | 'form.submitted' | 'placement.created' | 'placement.updated' | 'placement.deleted' |
  * 'menu.created' | 'menu.updated' | 'menu.deleted' | 'tenantSettings.updated' | 'media.updated' |
  * 'collection.created' | 'collection.updated' | 'collection.deleted' |
- * 'collection.entry.created' | 'collection.entry.updated' | 'collection.entry.deleted'} DomainEventType
+ * 'collection.entry.created' | 'collection.entry.updated' | 'collection.entry.deleted' |
+ * 'gallery.created' | 'gallery.updated' | 'gallery.deleted'} DomainEventType
  */
 
 /**
