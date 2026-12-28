@@ -13,6 +13,7 @@ const { createExtensionSecretsFacade } = require('./extensionSecretsFacade');
 const { createExtensionRestoreFacade } = require('./extensionRestoreFacade');
 const { createExtensionIndexingFacade } = require('./extensionIndexingFacade');
 const { createExtensionApiTokenFacade } = require('./extensionApiTokenFacade');
+const { createExtensionOwnerNoticeFacade } = require('./extensionOwnerNoticeFacade');
 
 class ExtensionApiError extends Error {
   constructor(message, code = 'EXTENSION_API_ERROR') {
@@ -215,6 +216,9 @@ function createExtensionApi(options) {
   }
   if (manifest.capabilities.includes('tenant.api-tokens.issue')) {
     extension.apiTokens = options.apiTokens || createExtensionApiTokenFacade();
+  }
+  if (manifest.capabilities.includes('tenant.owners.notify')) {
+    extension.ownerNotices = options.ownerNotices || createExtensionOwnerNoticeFacade();
   }
   // Only the API process serves sessions and what depends on them.
   if (options.sessions) extension.sessions = options.sessions;

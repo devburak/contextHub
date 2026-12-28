@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `12`
+- API revision: `13`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -74,6 +74,7 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   apiTokens, // only with tenant.api-tokens.issue
   sessions, // only with user.sessions.read, only in the API process
   siteTokens, // only with tenant.site-tokens.manage, only in the API process
+  ownerNotices, // only with tenant.owners.notify
   log,
 }
 ```
@@ -255,6 +256,24 @@ Ayni revision site token'larina `media:list` kullanimini ekler: `GET /api/media`
 token'a yalniz aktif ve herkese acik gorselleri, saklama bilgisi olmadan dondurur. Medya
 kutuphanesinde yayinlanmamis iceriklerin gorselleri de bulundugu icin `published:read`
 bunu kapsamaz. Veren kiside `media:view` izni olmalidir.
+
+API revision 13, `tenant.owners.notify` capability'si ile `context.ownerNotices`
+facade'ini ekler. Plugin, tenant sahiplerine hesaplariyla ilgili bir e-posta yollar:
+
+```js
+const { recipients, delivered } = await context.ownerNotices.send({
+  tenantId,
+  messages: {
+    tr: { subject, paragraphs: ['...'], action: { label: 'Planlari gor', path: '/faturalandirma' } },
+    en: { subject, paragraphs: ['...'] },
+  },
+})
+```
+
+- Metni plugin yazar, alicilari core secer: aktif sahipler ve farkliysa fatura e-postasi.
+  Plugin hicbir adresi gormez. Herkese kendi dilindeki metin gider.
+- `paragraphs` duz metindir. `action` istege baglidir ve yalniz panelin bir sayfasina gider.
+- Ayni bildirimin iki kez gitmemesi plugin'in sorumlulugudur.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

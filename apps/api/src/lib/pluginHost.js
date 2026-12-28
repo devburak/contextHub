@@ -28,6 +28,7 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.secrets.manage',
   'tenant.api-tokens.issue',
   'tenant.site-tokens.manage',
+  'tenant.owners.notify',
   'user.sessions.read'
 ]);
 
