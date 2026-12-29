@@ -16,28 +16,30 @@ function getConfig() {
   const bucket = (process.env.R2_PRIVATE_BUCKET || '').trim();
   const publicBucket = (process.env.R2_BUCKET || '').trim();
   const endpoint = (process.env.R2_S3_ENDPOINT || '').trim().replace(/\/$/, '');
-  const accessKeyId = process.env.R2_ACCESS_KEY;
-  const secretAccessKey = process.env.R2_SECRET_KEY;
+  const publicAccessKeyId = (process.env.R2_ACCESS_KEY || '').trim();
+  const accessKeyId = (process.env.R2_PRIVATE_ACCESS_KEY || '').trim();
+  const secretAccessKey = (process.env.R2_PRIVATE_SECRET_KEY || '').trim();
   // R2_S3_ENDPOINT is sometimes configured with the public bucket appended.
   const normalisedEndpoint = publicBucket && endpoint.endsWith(`/${publicBucket}`)
     ? endpoint.slice(0, -(`/${publicBucket}`).length)
     : endpoint;
-  return { bucket, publicBucket, endpoint: normalisedEndpoint, accessKeyId, secretAccessKey };
+  return { bucket, publicBucket, endpoint: normalisedEndpoint, publicAccessKeyId, accessKeyId, secretAccessKey };
 }
 
-/**
- * The feature is off unless a dedicated private bucket is configured. Pointing it
- * at the public media bucket would publish every submitted file.
- */
-function isConfigured() {
-  const config = getConfig();
+function hasPrivateStorage(config) {
   return Boolean(
     config.bucket
     && config.endpoint
     && config.accessKeyId
     && config.secretAccessKey
     && config.bucket !== config.publicBucket
+    && config.accessKeyId !== config.publicAccessKeyId
   );
+}
+
+/** The feature requires its own bucket and object-storage credentials. */
+function isConfigured() {
+  return hasPrivateStorage(getConfig());
 }
 
 function getBucket() {
@@ -45,8 +47,9 @@ function getBucket() {
 }
 
 function getClient() {
-  if (cachedClient) return cachedClient;
   const config = getConfig();
+  if (!hasPrivateStorage(config)) throw new Error('Private form upload storage is not configured.');
+  if (cachedClient) return cachedClient;
   cachedClient = new S3Client({
     region: 'auto',
     endpoint: config.endpoint,
