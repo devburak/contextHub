@@ -65,7 +65,7 @@ async function emitMenuEvent({ tenantId, type, menu, userId }) {
 const MENU_FIELDS = ['name', 'slug', 'description', 'location', 'status', 'items'];
 const MENU_ITEM_FIELDS = [
   'title', 'type', 'url', 'reference', 'target', 'cssClasses', 'icon',
-  'description', 'parentId', 'order', 'isVisible'
+  'iconSvg', 'iconKeepColors', 'badge', 'highlight', 'description', 'parentId', 'order', 'isVisible'
 ];
 
 // Request bodies also carry server-owned fields (the panel sends the whole menu

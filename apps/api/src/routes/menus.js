@@ -62,7 +62,7 @@ module.exports = async function(fastify) {
 
       const menus = await menuService.listMenus(request.tenantId, filters);
 
-      reply.send({
+      return reply.send({
         success: true,
         menus,
         total: menus.length

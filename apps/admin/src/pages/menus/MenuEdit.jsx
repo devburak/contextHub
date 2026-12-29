@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Save, Plus, Edit2, Trash2, GripVertical, ChevronRight, ChevronDown, ArrowUpToLine } from 'lucide-react';
 import { apiClient as api } from '../../lib/api';
 import { useToast } from '../../contexts/ToastContext';
+import MenuIconFields from './MenuIconFields';
 import {
   DndContext,
   closestCenter,
@@ -122,11 +123,24 @@ export default function MenuEdit() {
         // Update existing item
         const response = await api.put(`/menus/${id}/items/${editingItem._id}`, editingItem);
         setMenu(response.data);
+        const saved = response.data.items?.find((item) => item._id === editingItem._id);
+        if (editingItem.iconSvg && saved && !saved.iconSvg) {
+          setEditingItem({ ...editingItem, iconSvg: '' });
+          toast.error('Öğe kaydedildi ama SVG ikonu okunamadı. 4 KB\'ı geçmeyen, viewBox\'ı olan sade bir çizim deneyin.');
+          return;
+        }
         toast.success('Menü öğesi güncellendi!');
       } else {
         // Add new item
         const response = await api.post(`/menus/${id}/items`, editingItem);
         setMenu(response.data);
+        const known = new Set(menu.items.map((item) => item._id));
+        const added = response.data.items?.find((item) => !known.has(item._id));
+        if (editingItem.iconSvg && added && !added.iconSvg) {
+          setEditingItem({ ...added });
+          toast.error('Öğe eklendi ama SVG ikonu okunamadı. 4 KB\'ı geçmeyen, viewBox\'ı olan sade bir çizim deneyin.');
+          return;
+        }
         toast.success('Menü öğesi eklendi!');
       }
       
@@ -848,7 +862,7 @@ export default function MenuEdit() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Açıklama (Tooltip)
+                  Açıklama
                 </label>
                 <input
                   type="text"
@@ -857,6 +871,39 @@ export default function MenuEdit() {
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                   placeholder="Ana sayfaya git"
                 />
+                <p className="text-xs text-gray-500 mt-1">
+                  Geniş menülerde başlığın altında görünür
+                </p>
+              </div>
+
+              <MenuIconFields item={editingItem} onChange={(change) => setEditingItem((current) => ({ ...current, ...change }))} />
+
+              <div>
+                <label htmlFor="menuItemBadge" className="block text-sm font-medium text-gray-700 mb-2">
+                  Etiket
+                </label>
+                <input
+                  id="menuItemBadge"
+                  type="text"
+                  maxLength={24}
+                  value={editingItem.badge || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, badge: e.target.value })}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                  placeholder="Yeni"
+                />
+              </div>
+
+              <div className="flex items-center">
+                <input
+                  type="checkbox"
+                  id="highlight"
+                  checked={Boolean(editingItem.highlight)}
+                  onChange={(e) => setEditingItem({ ...editingItem, highlight: e.target.checked })}
+                  className="mr-2"
+                />
+                <label htmlFor="highlight" className="text-sm text-gray-700">
+                  Menüde öne çıkar
+                </label>
               </div>
 
               <div className="flex items-center">
