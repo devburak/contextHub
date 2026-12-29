@@ -68,7 +68,11 @@ WordPress benzeri iç içe geçebilen menu sistemi. Tenant bazlı, sürükle-bı
   target: String,            // _self, _blank
   cssClasses: String,        // "menu-item-home active"
   icon: String,              // Icon class/name
-  description: String,       // Tooltip
+  iconSvg: String,           // Özel SVG ikon, kayıtta temizlenir; doluysa icon yerine geçer
+  iconKeepColors: Boolean,   // Özel ikon kendi renklerini korur
+  badge: String,             // Başlığın yanındaki kısa etiket, en çok 24 karakter
+  highlight: Boolean,        // Menüde öne çıkan öğe
+  description: String,       // Kısa açıklama
   parentId: ObjectId,        // Parent item ID
   order: Number,             // Sıralama
   isVisible: Boolean,        // Görünürlük

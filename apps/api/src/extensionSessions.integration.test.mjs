@@ -244,7 +244,7 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       const { token } = (await site('issue', { session, uses: ['forms:submit', 'studio.search'] })).result;
       // Not even the highest role and scopes would open more.
       await common.ApiToken.updateOne({ tenantId: tenants[0]._id }, { $set: { role: 'owner', scopes: ['read', 'write', 'delete'], canPublish: true } });
-      for (const url of [`/forms/${live._id}`, `/users?tenantId=${tenants[0]._id}`, `/placements/${live._id}`, '/media', '/menus', '/tenant/brand-voice', '/api-tokens', '/tenant-settings', `/contents/${live._id}/versions`]) {
+      for (const url of [`/forms/${live._id}`, `/users?tenantId=${tenants[0]._id}`, `/placements/${live._id}`, '/media', `/menus/${live._id}`, '/menus/stats', '/tenant/brand-voice', '/api-tokens', '/tenant-settings', `/contents/${live._id}/versions`]) {
         expect([url, (await get(token, url)).statusCode]).toEqual([url, 403]);
       }
       const write = { payload: { title: 'x' } };
@@ -377,6 +377,21 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       const list = await get(token, '/placements?status=paused');
       expect(list.json().placements).toEqual([{ id: String(winter._id), slug: 'winter', name: { tr: 'winter' }, variants: ['modal', 'inline'] }]);
       expect(list.body).not.toContain('secret');
+    });
+
+    it('names the active menus, but not their items', async () => {
+      const { reference: session } = await open(await signIn('owner'));
+      const { token } = (await site('issue', { session })).result;
+      const make = (slug, more) => common.Menu.create({
+        tenantId: tenants[0]._id, slug, name: slug, status: 'active', location: 'footer', items: [{ title: 'secret' }], ...more,
+      });
+      const main = await make('main');
+      await make('draft', { status: 'draft' });
+      await make('foreign', { tenantId: tenants[1]._id });
+
+      const list = await get(token, '/menus?status=draft');
+      expect(list.json().menus).toEqual([{ id: String(main._id), name: 'main', slug: 'main', location: 'footer' }]);
+      expect((await get(token, '/menus', { method: 'POST', payload: { name: 'x', slug: 'x' } })).statusCode).toBe(403);
     });
 
     it('sends forms and uses a plugin only while it has that use', async () => {

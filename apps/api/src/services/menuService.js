@@ -65,7 +65,7 @@ async function emitMenuEvent({ tenantId, type, menu, userId }) {
 const MENU_FIELDS = ['name', 'slug', 'description', 'location', 'status', 'items'];
 const MENU_ITEM_FIELDS = [
   'title', 'type', 'url', 'reference', 'target', 'cssClasses', 'icon',
-  'description', 'parentId', 'order', 'isVisible'
+  'iconSvg', 'iconKeepColors', 'badge', 'highlight', 'description', 'parentId', 'order', 'isVisible'
 ];
 
 // Request bodies also carry server-owned fields (the panel sends the whole menu
@@ -107,6 +107,14 @@ class MenuService {
       .select('-items'); // Don't include items in list view
     
     return menus;
+  }
+
+  /**
+   * Bir web sitesinin menü seçebilmesi için gerekenler
+   */
+  async listMenuChoices(tenantId) {
+    const menus = await Menu.find({ tenantId, status: 'active' }).sort({ name: 1 }).select('name slug location').lean();
+    return menus.map(({ _id, name, slug, location }) => ({ id: _id, name, slug, location }));
   }
   
   /**

@@ -1,6 +1,7 @@
 const menuService = require('../services/menuService');
 const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
 const { rbac } = require('@contexthub/common');
+const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
 
 const { MENUS_CREATE, MENUS_UPDATE, MENUS_DELETE } = rbac.PERMISSIONS;
 
@@ -35,9 +36,15 @@ module.exports = async function(fastify) {
    * List all menus
    */
   fastify.get('/menus', {
+    config: PUBLISHED_READ,
     preHandler: [tenantContext, authenticate]
   }, async (request, reply) => {
     try {
+      if (readsPublishedOnly(request)) {
+        const menus = await menuService.listMenuChoices(request.tenantId);
+        return reply.send({ success: true, menus, total: menus.length });
+      }
+
       const filters = {
         status: request.query.status,
         location: request.query.location,

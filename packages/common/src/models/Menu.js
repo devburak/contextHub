@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { cleanMenuIcon } = require('../menuIcon');
 
 /**
  * Menu Schema - WordPress benzeri iç içe menu sistemi
@@ -60,6 +61,29 @@ const MenuItemSchema = new mongoose.Schema({
   icon: {
     type: String,
     trim: true
+  },
+
+  // Özel SVG ikon. Doluysa `icon` yerine kullanılır, her yazışta temizlenir
+  iconSvg: {
+    type: String,
+    set: cleanMenuIcon
+  },
+
+  // Özel ikon kendi renklerini korusun mu? Kapalıysa yazının rengini alır
+  iconKeepColors: {
+    type: Boolean
+  },
+
+  // Başlığın yanındaki kısa etiket ("Yeni")
+  badge: {
+    type: String,
+    trim: true,
+    maxlength: 24
+  },
+
+  // Menüde öne çıkan öğe
+  highlight: {
+    type: Boolean
   },
   
   // Description (tooltip)
