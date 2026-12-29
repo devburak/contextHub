@@ -41,6 +41,7 @@ const collectionEntrySchema = {
     status: { type: 'string', enum: ['draft', 'published', 'archived'] },
     data: { type: 'object', additionalProperties: true },
     dataLabels: dataLabelsSchema,
+    media: { type: 'object', additionalProperties: true, description: 'Populated public assets by media field key.' },
     relations: { type: 'object', additionalProperties: true },
     indexed: { type: 'object', additionalProperties: true },
     createdAt: { type: 'string', format: 'date-time' },
@@ -214,6 +215,7 @@ async function collectionRoutes(fastify) {
           status: { type: 'string', enum: ['draft', 'published', 'archived'] },
           q: { type: 'string' },
           sort: { type: 'string' },
+          populate: { type: 'string', enum: ['media'] },
           filter: {
             anyOf: [
               { type: 'string' },
@@ -240,7 +242,8 @@ async function collectionRoutes(fastify) {
       const result = await listEntries({
         tenantId: request.tenantId,
         collectionKey: request.params.key,
-        query: validation.data
+        query: validation.data,
+        populateMedia: validation.data.populate === 'media'
       });
       return reply.send(result);
     } catch (error) {

@@ -40,6 +40,14 @@ Tam sınır için [Kimlik doğrulama ve tenant yapısı](./authentication.md) sa
 
 Tam route ve şema listesinin otoritesi interaktif sözleşmedir. Bu rehberler, sözleşmelerin güvenli kullanımını açıklar.
 
+## Koleksiyon medyası ve menü bağlantıları
+
+Yayımlanmış kayıtları ve görsellerini tek yanıtta almak için `GET /api/public/collections/:key` veya `GET /api/public/collections/:key/:slug` isteğine `?populate=media` ekleyin. `media` nesnesi koleksiyon alan adlarıyla anahtarlanır. Tek değerli alan bir medya nesnesi veya `null` döner. Çok değerli alan, erişilebilen medyayı kayıt sırasıyla dizi olarak döner. Medya nesnesi, mevcutsa `_id`, `url`, `altText` ve `variants` alanlarını içerir. `data` ve `relations` içindeki ID’ler aynı biçimde kalır. Kimlik doğrulamalı kayıt listesi de `populate=media` kabul eder.
+
+Menü adlarını, slug’larını, konumlarını ve öğe sayılarını keşfetmek için kiracı API token’ıyla `GET /api/menus?status=active` çağrılır. Belirli bir menü `GET /api/public/menus/slug/:slug` ile, yapılandırılmış bir konum `GET /api/public/menus/location/:location` ile okunur. Her iki uç `items` ve `tree` döner. Yayımlanmış hedefi olan `content` öğesinde `reference.slug`, `entry` öğesinde ayrıca `reference.collectionKey` vardır. Çözülemeyen hedefte slug alanı bulunmaz. Menü API’sine koleksiyon kaydı eklerken `type: "entry"` ve `reference: {model: "CollectionEntry", id: "<kayıt id>"}` gönderin.
+
+Herkese açık GET istekleri kiracı seçicisiyle sabit URL kullanır. İçerik, menü, koleksiyon ve medya olaylarından sonra Gateway önbelleği kiracı etiketiyle temizlenir. Kiracı ve IP başına 60 istek/dakika sınırı `POST /api/public/queries/run` sorgularına uygulanır.
+
 ## Yanıt yönetimi
 
 Başarılı liste ve detay şekilleri kaynağa göre değişir. Bir alana bağımlı olmadan önce Swagger şemasını kontrol edin ve yanıtı uygulama sınırınızda normalize edin.

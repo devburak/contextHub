@@ -1300,6 +1300,8 @@ initTracker({
 
 ## Koleksiyonlar
 
+Herkese açık liste ve detay uçlarında `populate=media`, yayımlanmış kayıtların medya alanlarını `media` nesnesinde genişletir. `data` alanındaki ID’ler değişmez. Ayrıntılı sözleşme [API referansında](docs/saas/tr/api-reference.md#koleksiyon-medyası-ve-menü-bağlantıları) yer alır.
+
 ### Özellikler
 
 JSON schema tabanlı custom data structures.
