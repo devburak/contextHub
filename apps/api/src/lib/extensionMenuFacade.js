@@ -170,9 +170,9 @@ function createExtensionMenuFacade(manifest, {
         if (versionOf(menu) !== version) throw changed();
         const next = flatten(items, itemsOf(menu));
         try {
-          return present(await menus.updateMenu(tenantId, menuId, { items: next }, person.userId));
+          return present(await menus.replaceMenuItems(menu, next, person.userId));
         } catch (error) {
-          if (error.name === 'VersionError') throw changed();
+          if (error.name === 'VersionError' || error.name === 'DocumentNotFoundError') throw changed();
           throw error;
         }
       });

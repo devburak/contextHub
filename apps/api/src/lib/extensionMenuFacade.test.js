@@ -34,7 +34,7 @@ describe('extension menu facade', () => {
         if (id !== String(menu._id)) throw new Error('Menu not found')
         return menu
       }),
-      updateMenu: vi.fn(async (_tenant, _id, { items }) => { menu.items = items; return menu }),
+      replaceMenuItems: vi.fn(async (snapshot, items) => { snapshot.items = items; return snapshot }),
       createMenuWithFreeSlug: vi.fn(async (_tenant, data) => new Menu({ ...data, slug: 'yeni', tenantId })),
     }
     facade = createExtensionMenuFacade({ permissions: ['sites.design'] }, {
@@ -66,7 +66,7 @@ describe('extension menu facade', () => {
     ])
     expect(menu.items).toHaveLength(2)
     expect(menu.items[1]).toMatchObject({ icon: 'news', order: 1 })
-    expect(menus.updateMenu.mock.calls[0][3]).toBe('user-1')
+    expect(menus.replaceMenuItems).toHaveBeenCalledWith(menu, expect.any(Array), 'user-1')
     expect(menu.validateSync()).toBeUndefined()
   })
 
@@ -87,14 +87,16 @@ describe('extension menu facade', () => {
       ...['javascript:alert(1)', '//evil.example', 'data:text/html,a'].map((url) => [{ title: 'A', link: { type: 'custom', url } }]),
       nested(4), Array.from({ length: 201 }, () => ({ title: 'A', link })),
     ]) await expect(save(items), JSON.stringify(items).slice(0, 80)).rejects.toMatchObject({ code: 'EXTENSION_MENU_INVALID' })
-    expect(menus.updateMenu).not.toHaveBeenCalled()
+    expect(menus.replaceMenuItems).not.toHaveBeenCalled()
     expect((await save(nested(3))).items).toHaveLength(1)
   })
 
   it('does not overwrite a newer version', async () => {
     await expect(save([], { version: '2026-12-29T09:00:00.000Z' })).rejects.toMatchObject({ code: 'EXTENSION_MENU_CHANGED' })
-    menus.updateMenu.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'VersionError' }))
-    await expect(save([])).rejects.toMatchObject({ code: 'EXTENSION_MENU_CHANGED' })
+    for (const name of ['VersionError', 'DocumentNotFoundError']) {
+      menus.replaceMenuItems.mockRejectedValueOnce(Object.assign(new Error('x'), { name }))
+      await expect(save([])).rejects.toMatchObject({ code: 'EXTENSION_MENU_CHANGED' })
+    }
   })
 
   it('copies a menu with everything its items carry, under new ids', async () => {

@@ -257,6 +257,19 @@ class MenuService {
     return menu;
   }
   
+  /** Save the same menu snapshot whose version the editor checked. */
+  async replaceMenuItems(menu, items, userId) {
+    const { tenantId, updatedAt } = menu;
+    menu.$where = { tenantId, updatedAt: updatedAt ?? null };
+    menu.items = items;
+    menu.meta.lastModifiedBy = userId;
+    // Even two requests in the same millisecond must have different versions.
+    menu.updatedAt = new Date(Math.max(Date.now(), (updatedAt?.getTime() ?? 0) + 1));
+    await menu.save({ timestamps: { updatedAt: false } });
+    await emitMenuEvent({ tenantId: String(tenantId), type: 'menu.updated', menu, userId });
+    return menu;
+  }
+
   /**
    * Menu'yu sil
    */
