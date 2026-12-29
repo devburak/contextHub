@@ -71,6 +71,8 @@ const DEFAULT_VARIANTS = [
   { name: 'thumbnail', width: 150, height: 150, fit: 'cover' },
   { name: 'medium', width: 300, height: 300, fit: 'inside' },
   { name: 'large', width: 768, height: 768, fit: 'inside' },
+  { name: 'wide', width: 1280, height: 1280, fit: 'inside', minSourceLongEdge: 768 },
+  { name: 'extra-wide', width: 1600, height: 1600, fit: 'inside', minSourceLongEdge: 1280 },
 ]
 
 const variantConfig = parseVariantConfig(process.env.R2_IMAGE_VARIANTS) || DEFAULT_VARIANTS
@@ -117,7 +119,9 @@ function parseVariantConfig(input) {
       const width = Number(widthRaw)
       const height = Number(heightRaw)
       if (!name || Number.isNaN(width) || Number.isNaN(height)) return null
-      return { name, width, height, fit: 'inside' }
+      const preset = DEFAULT_VARIANTS.find((variant) =>
+        variant.name === name && variant.width === width && variant.height === height)
+      return { ...preset, name, width, height, fit: 'inside' }
     })
     .filter(Boolean)
 
@@ -823,9 +827,11 @@ async function completeUpload({
       const metadata = await baseImage.metadata()
       width = metadata.width || null
       height = metadata.height || null
+      const sourceLongEdge = Math.max(width || 0, height || 0)
+      const baseName = path.parse(fileName).name
 
       for (const variant of variantConfig) {
-        const baseName = path.parse(fileName).name
+        if (variant.minSourceLongEdge && sourceLongEdge <= variant.minSourceLongEdge) continue
         const variantKey = `${tenant.slug}/${folder}/${baseName}__${variant.name}.webp`
         const resized = await sharp(buffer)
           .resize({
