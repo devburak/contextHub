@@ -6,7 +6,7 @@ const localRedisClient = require('../lib/localRedis');
 const crypto = require('crypto');
 const { extractTrustedClientIp, normalizeIp } = require('../services/clientIp');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
-const { SUBMIT_FORMS, allowsUse, isLimitedToken } = require('../lib/tokenUses');
+const { SUBMIT_FORMS, allowsUse, isLimitedToken, sitesFormReference } = require('../lib/tokenUses');
 
 /**
  * Rate limiting configuration for form submissions
@@ -805,7 +805,8 @@ async function publicFormRoutes(fastify) {
         formId: request.params.formId,
         data,
         metadata,
-        uploadSession: uploadSession || request.headers['x-upload-session']
+        uploadSession: uploadSession || request.headers['x-upload-session'],
+        siteReference: sitesFormReference(request.apiToken)
       });
 
       // Set client cooldown after successful submission (use form-specific cooldown if configured)

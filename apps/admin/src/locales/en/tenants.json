@@ -331,7 +331,7 @@
   "tenantWebhooks.provider_help": "You can use Slack, Telegram or WhatsApp Business for notifications.",
   "tenantWebhooks.setup_guide": "Open the step-by-step connection guide",
   "tenantSettings.turnstile_title": "Turnstile for form files",
-  "tenantSettings.turnstile_desc": "Forms that accept files require a Cloudflare Turnstile check before an upload starts. Create your own Turnstile widget and enter its keys here; the secret key is stored encrypted.",
+  "tenantSettings.turnstile_desc": "Enter Cloudflare Turnstile keys for forms that accept files on your own site. The secret key is encrypted. CtxHub Sites manages its own Turnstile verification.",
   "tenantSettings.turnstile_site_key_label": "Site key",
   "tenantSettings.turnstile_site_key_hint": "The public key used by the Turnstile widget on your website.",
   "tenantSettings.turnstile_secret_label": "Secret key",

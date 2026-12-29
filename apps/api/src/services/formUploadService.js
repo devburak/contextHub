@@ -184,7 +184,16 @@ async function createSession({ tenantId, form, turnstileToken, ip }) {
     });
   }
 
-  const session = sessions.createSession({ tenantId, formId: form._id });
+  return issueSession({ tenantId, form });
+}
+
+async function createSitesSession({ tenantId, form, siteReference }) {
+  await assertAvailable({ tenantId, form });
+  return issueSession({ tenantId, form, siteReference });
+}
+
+function issueSession({ tenantId, form, siteReference }) {
+  const session = sessions.createSession({ tenantId, formId: form._id, siteReference });
   return {
     uploadSession: session.token,
     expiresAt: session.expiresAt,
@@ -192,9 +201,9 @@ async function createSession({ tenantId, form, turnstileToken, ip }) {
   };
 }
 
-async function presignUpload({ tenantId, form, sessionToken, fieldName, filename, size, ip }) {
+async function presignUpload({ tenantId, form, sessionToken, fieldName, filename, size, ip, siteReference }) {
   await assertAvailable({ tenantId, form });
-  const session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id });
+  const session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id, siteReference });
 
   const field = findFileField(form, fieldName);
   if (!field) {
@@ -283,8 +292,8 @@ function serializeUpload(upload) {
   };
 }
 
-async function findSessionUpload({ tenantId, form, sessionToken, uploadId }) {
-  const session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id });
+async function findSessionUpload({ tenantId, form, sessionToken, uploadId, siteReference }) {
+  const session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id, siteReference });
   const upload = await FormUpload.findOne({
     uploadId: String(uploadId || ''),
     tenantId,
@@ -310,8 +319,9 @@ async function rejectUpload(upload, reason) {
  * Called by the client after the PUT succeeds. Reads the object back from the
  * private bucket and verifies its real size and content before it can be used.
  */
-async function completeUpload({ tenantId, form, sessionToken, uploadId }) {
-  const upload = await findSessionUpload({ tenantId, form, sessionToken, uploadId });
+async function completeUpload({ tenantId, form, sessionToken, uploadId, siteReference }) {
+  await assertAvailable({ tenantId, form });
+  const upload = await findSessionUpload({ tenantId, form, sessionToken, uploadId, siteReference });
 
   if (upload.status === 'completed') {
     return serializeUpload(upload);
@@ -360,8 +370,8 @@ async function completeUpload({ tenantId, form, sessionToken, uploadId }) {
 /**
  * Let the visitor remove a file they picked before submitting the form.
  */
-async function discardUpload({ tenantId, form, sessionToken, uploadId }) {
-  const upload = await findSessionUpload({ tenantId, form, sessionToken, uploadId });
+async function discardUpload({ tenantId, form, sessionToken, uploadId, siteReference }) {
+  const upload = await findSessionUpload({ tenantId, form, sessionToken, uploadId, siteReference });
   if (!['pending', 'completed'].includes(upload.status)) {
     throw new FormUploadError('UploadNotAvailable', 'This upload can no longer be removed', 409);
   }
@@ -395,7 +405,7 @@ function normalizeUploadRefs(field, value) {
  * Returns the submission data with file fields replaced by file metadata, plus
  * the upload documents that must be attached to the new response.
  */
-async function resolveSubmissionFiles({ tenantId, form, data, sessionToken }) {
+async function resolveSubmissionFiles({ tenantId, form, data, sessionToken, siteReference }) {
   const fileFields = getFileFields(form);
   if (!fileFields.length) {
     return { data, uploads: [], files: [] };
@@ -425,7 +435,8 @@ async function resolveSubmissionFiles({ tenantId, form, data, sessionToken }) {
     }
 
     if (!session) {
-      session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id });
+      await assertAvailable({ tenantId, form });
+      session = sessions.verifySession({ token: sessionToken, tenantId, formId: form._id, siteReference });
     }
 
     const found = await FormUpload.find({
@@ -618,6 +629,7 @@ async function getCapabilities({ tenantId }) {
     configured,
     planAllowed,
     turnstileConfigured,
+    sitesManaged: Buffer.byteLength(process.env.FORM_UPLOADS_SITES_KEY || '') >= 32,
     limits: {
       maxFileBytes: policy.PLATFORM_MAX_FILE_BYTES,
       maxFilesPerField: policy.PLATFORM_MAX_FILES_PER_FIELD
@@ -872,6 +884,7 @@ module.exports = {
   describeFields,
   assertAvailable,
   createSession,
+  createSitesSession,
   presignUpload,
   completeUpload,
   discardUpload,

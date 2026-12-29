@@ -1070,7 +1070,7 @@ async function duplicate({ tenantId, formId, userId, newTitle }) {
 /**
  * Submit a form response (public endpoint)
  */
-async function submitResponse({ tenantId, formId, data, metadata = {}, uploadSession }) {
+async function submitResponse({ tenantId, formId, data, metadata = {}, uploadSession, siteReference }) {
   // Get form to validate it exists and is published
   const form = await FormDefinition.findOne({
     _id: formId,
@@ -1115,7 +1115,8 @@ async function submitResponse({ tenantId, formId, data, metadata = {}, uploadSes
     tenantId,
     form,
     data,
-    sessionToken: uploadSession
+    sessionToken: uploadSession,
+    siteReference
   });
   data = submissionFiles.data;
 
