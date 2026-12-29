@@ -1,4 +1,4 @@
-const { Menu } = require('@contexthub/common/src/models');
+const { Menu, Content, CollectionEntry } = require('@contexthub/common/src/models');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
 
@@ -80,6 +80,40 @@ function pickFields(source, fields) {
   return picked;
 }
 
+async function serializeMenuWithReferences(menu, tenantId) {
+  if (!menu) return null;
+
+  const result = menu.toObject();
+  const idsFor = (type) => [...new Set(result.items
+    .filter((item) => item.type === type && item.reference?.id)
+    .map((item) => String(item.reference.id)))];
+  const contentIds = idsFor('content');
+  const entryIds = idsFor('entry');
+  const [contents, entries] = await Promise.all([
+    contentIds.length
+      ? Content.find({ tenantId, status: 'published', _id: { $in: contentIds } }).select('slug').lean()
+      : [],
+    entryIds.length
+      ? CollectionEntry.find({ tenantId, status: 'published', _id: { $in: entryIds } }).select('slug collectionKey').lean()
+      : []
+  ]);
+  const targets = new Map([
+    ['content', new Map(contents.map(({ _id, slug }) => [String(_id), { slug }]))],
+    ['entry', new Map(entries.map(({ _id, slug, collectionKey }) => [String(_id), { slug, collectionKey }]))]
+  ]);
+
+  const resolveItem = (item) => {
+    const resolved = targets.get(item.type)?.get(String(item.reference?.id));
+    return resolved ? { ...item, reference: { ...item.reference, ...resolved } } : item;
+  };
+  const resolveTree = (nodes) => nodes.map((item) => ({
+    ...resolveItem(item),
+    children: resolveTree(item.children)
+  }));
+
+  return { ...result, items: result.items.map(resolveItem), tree: resolveTree(menu.getTree()) };
+}
+
 class MenuService {
   /**
    * Tüm menüleri listele
@@ -130,7 +164,7 @@ class MenuService {
    */
   async getMenuTree(tenantId, menuId) {
     const menu = await this.getMenu(tenantId, menuId);
-    return menu.getTree();
+    return (await serializeMenuWithReferences(menu, tenantId)).tree;
   }
   
   /**
@@ -138,14 +172,7 @@ class MenuService {
    */
   async getMenuByLocation(tenantId, location) {
     const menu = await Menu.getByLocation(tenantId, location);
-    if (!menu) {
-      return null;
-    }
-    
-    return {
-      ...menu.toObject(),
-      tree: menu.getTree()
-    };
+    return serializeMenuWithReferences(menu, tenantId);
   }
   
   /**
@@ -158,14 +185,7 @@ class MenuService {
       status: 'active'
     });
     
-    if (!menu) {
-      return null;
-    }
-    
-    return {
-      ...menu.toObject(),
-      tree: menu.getTree()
-    };
+    return serializeMenuWithReferences(menu, tenantId);
   }
   
   /**
@@ -230,8 +250,8 @@ class MenuService {
    */
   async deleteMenu(tenantId, menuId, userId) {
     const menu = await this.getMenu(tenantId, menuId);
-    await emitMenuEvent({ tenantId, type: 'menu.deleted', menu, userId });
     await menu.deleteOne();
+    await emitMenuEvent({ tenantId, type: 'menu.deleted', menu, userId });
     return { success: true };
   }
   

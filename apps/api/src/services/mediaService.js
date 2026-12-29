@@ -9,6 +9,8 @@ const limitCheckerService = require('./limitCheckerService')
 const quotaAlertService = require('./quotaAlertService')
 const contentMarkdown = require('./contentMarkdown/queue')
 const tenantSettingsService = require('./tenantSettingsService')
+const { emitDomainEvent } = require('../lib/domainEvents')
+const { triggerWebhooksForTenant } = require('../lib/webhookTrigger')
 
 // Markdown files show the alt text and address of featured and gallery images.
 async function mediaChanged(tenantId, mediaIds) {
@@ -23,6 +25,9 @@ function notifyMediaChanged(tenantId, mediaIds) {
   mediaChanged(tenantId, mediaIds).catch((error) => console.error('[contentMarkdown] Could not queue a media change:', error.message))
   tenantSettingsService.notifyBrandMediaChanged(tenantId, mediaIds)
     .catch((error) => console.error('[brand] Could not report a media change:', error.message))
+  emitDomainEvent(tenantId, 'media.updated', { mediaIds: mediaIds.map(String) })
+    .then((eventId) => { if (eventId) triggerWebhooksForTenant(tenantId) })
+    .catch((error) => console.error('[mediaService] Failed to emit media change:', error.message))
 }
 
 const MAX_UPLOAD_BYTES = Number(process.env.R2_UPLOAD_MAX_MB || 100) * 1024 * 1024

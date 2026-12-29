@@ -134,6 +134,8 @@ GET    /api/public/menus/location/:location - Konuma göre menü
 GET    /api/public/menus/slug/:slug         - Slug'a göre menü
 ```
 
+Aktif menüleri `GET /api/menus?status=active` ile keşfedin. Aynı konumdaki menülerden birini seçmek için public slug ucunu kullanın. Public `items` ve `tree` alanlarında yayımlanmış yazı bağlantılarının `reference.slug` değeri, `entry` bağlantılarının da `reference.collectionKey` değeri bulunur. Kimlik doğrulamalı `GET /api/menus/:id/tree` ve `GET /api/menus/slug/:slug/tree` aynı referans alanlarını döner.
+
 ### 3. Menu Admin UI ✅
 
 #### MenuList.jsx

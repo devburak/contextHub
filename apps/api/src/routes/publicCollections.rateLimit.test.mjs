@@ -6,6 +6,7 @@ const Fastify = require('fastify')
 const auth = require('../middleware/auth')
 const limitGuard = require('../middleware/requestLimitGuard')
 const queries = require('../services/collectionEntryService')
+const { CollectionEntry, CollectionType, Media, mongoose } = require('@contexthub/common')
 const redis = require('../lib/localRedis')
 const routePath = require.resolve('./publicCollections')
 const tenantA = '64b000000000000000000001'
@@ -101,5 +102,58 @@ describe('public query shared rate limit', () => {
     expect(response.json().error).toBe('RateLimitUnavailable')
     expect(response.headers['retry-after']).toBe('5')
     expect(queries.runCollectionQuery).not.toHaveBeenCalled()
+  })
+})
+
+describe('public collection media expansion', () => {
+  it('batches media and preserves IDs, order and public visibility on list and detail', async () => {
+    const cover = new mongoose.Types.ObjectId()
+    const hidden = new mongoose.Types.ObjectId()
+    const photo = new mongoose.Types.ObjectId()
+    const entry = {
+      _id: new mongoose.Types.ObjectId(), collectionKey: 'news', slug: 'first', status: 'published',
+      data: { cover: cover.toString(), photos: [photo, hidden, cover], privateCover: hidden }
+    }
+    vi.spyOn(CollectionType, 'findOne').mockResolvedValue({
+      fields: [
+        { key: 'cover', type: 'media' },
+        { key: 'photos', type: 'media', settings: { multiple: true } },
+        { key: 'privateCover', type: 'media' }
+      ]
+    })
+    vi.spyOn(CollectionEntry, 'countDocuments').mockResolvedValue(1)
+    const rows = { sort: () => rows, skip: () => rows, limit: () => rows, lean: async () => [entry] }
+    vi.spyOn(CollectionEntry, 'find').mockReturnValue(rows)
+    vi.spyOn(CollectionEntry, 'findOne').mockReturnValue({ lean: async () => entry })
+    const docs = [
+      { _id: cover, url: 'https://example.com/cover.jpg', mimeType: 'image/jpeg' },
+      { _id: photo, url: 'https://example.com/photo.jpg', mimeType: 'image/jpeg' }
+    ]
+    const mediaFind = vi.spyOn(Media, 'find').mockReturnValue({ select: () => ({ lean: async () => docs }) })
+    const app = await worker()
+    const get = (path) => app.inject({ method: 'GET', url: path, headers: { 'x-tenant-id': tenantA } })
+
+    const unexpanded = await get('/public/collections/news?limit=1')
+    expect(unexpanded.statusCode).toBe(200)
+    expect(unexpanded.json().items[0]).not.toHaveProperty('media')
+    expect(mediaFind).not.toHaveBeenCalled()
+
+    const list = await get('/public/collections/news?limit=1&populate=media')
+    expect(list.json().pagination).toMatchObject({ page: 1, limit: 1, total: 1 })
+    expect(list.json().items[0]).toMatchObject({
+      data: { cover: cover.toString() },
+      media: { cover: { url: docs[0].url }, photos: [{ url: docs[1].url }, { url: docs[0].url }], privateCover: null }
+    })
+    expect(mediaFind).toHaveBeenCalledExactlyOnceWith({
+      tenantId: tenantA, status: 'active', isPublic: { $ne: false },
+      _id: { $in: [cover.toString(), photo.toString(), hidden.toString()] }
+    })
+
+    docs[0].url = 'https://example.com/new-cover.jpg'
+    const detail = await get('/public/collections/news/first?populate=media')
+    expect(detail.json().entry.media.cover.url).toBe(docs[0].url)
+    const refreshed = await get('/public/collections/news?limit=1&populate=media')
+    expect(refreshed.json().items[0].media.cover.url).toBe(docs[0].url)
+    expect(counters.size).toBe(0)
   })
 })

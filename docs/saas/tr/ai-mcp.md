@@ -37,6 +37,8 @@ https://mcp.ctxhub.net/docs/mcp
 
 Kendi doküman sunucunuzu kurarsanız slug'ları catalog ile doğrulayın, response boyutunu sınırlayın, rate limit uygulayın ve public doküman sunucusunu read-only tutun. Kendi sitenizin içeriği için ayrı, giriş gerektiren sunucuyu kullanın: [Asistanı sitenize bağlayın](./connect-ai-assistants.md).
 
+Sites Çizim MCP’sindeki `get_content_manifest` aracı kategorileri, formları, galerileri, koleksiyonları, kampanyaları ve aktif menülerin üst verisini döner. Kiracıya bağlı CtxHub MCP’de `list_menus` duruma göre süzülebilir, `get_menu` menü ID’si veya aktif menü slug’ı kabul eder ve `list_collection_entries` isteğine `populate_media: true` eklenebilir. Alanlar için [API referansına](./api-reference.md#koleksiyon-medyası-ve-menü-bağlantıları) bakın.
+
 ## Değerlendirme
 
 Release öncesi auth sınırları, `api.ctxhub.net` URL doğruluğu, tenant izolasyonu, resource seçimi, managed/community ayrımı, citation, prompt injection ve refusal davranışını test edin.

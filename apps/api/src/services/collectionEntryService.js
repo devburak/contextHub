@@ -652,7 +652,41 @@ function normalizeFilterValue(value, { objectId = false } = {}) {
   return normalizeSingle(value);
 }
 
-async function listEntries({ tenantId, collectionKey, query }) {
+const PUBLIC_MEDIA_FIELDS = '_id url mimeType altText width height externalUrl thumbnailUrl variants.name variants.url variants.width variants.height variants.mimeType';
+
+async function attachPublicMedia({ tenantId, items, collectionType }) {
+  const fields = (collectionType.fields || []).filter(({ type }) => type === 'media');
+  const ids = new Set();
+  for (const item of items) {
+    for (const { key } of fields) {
+      for (const id of toObjectIdList(item.data?.[key])) {
+        ids.add(id.toString());
+      }
+    }
+  }
+
+  const docs = ids.size
+    ? await Media.find({
+        tenantId,
+        status: 'active',
+        isPublic: { $ne: false },
+        _id: { $in: [...ids] }
+      }).select(PUBLIC_MEDIA_FIELDS).lean()
+    : [];
+  const byId = new Map(docs.map((doc) => [doc._id.toString(), doc]));
+
+  return items.map((item) => ({
+    ...item,
+    media: Object.fromEntries(fields.map(({ key, settings }) => {
+      const matches = toObjectIdList(item.data?.[key])
+        .map((id) => byId.get(id.toString()))
+        .filter(Boolean);
+      return [key, settings?.multiple ? matches : matches[0] ?? null];
+    }))
+  }));
+}
+
+async function listEntries({ tenantId, collectionKey, query, populateMedia = false }) {
   const collectionType = await getCollectionType({ tenantId, key: collectionKey });
 
   const { page = 1, limit = 20, status, q, filter = {}, sort } = query;
@@ -714,7 +748,7 @@ async function listEntries({ tenantId, collectionKey, query }) {
   attachEnumLabels({ items, collectionType });
 
   return {
-    items,
+    items: populateMedia ? await attachPublicMedia({ tenantId, items, collectionType }) : items,
     pagination: {
       page,
       limit,
@@ -1341,5 +1375,6 @@ module.exports = {
   getEntry,
   findEntryBySlug,
   runCollectionQuery,
-  attachEnumLabels
+  attachEnumLabels,
+  attachPublicMedia
 };
