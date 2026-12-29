@@ -3,11 +3,19 @@ const jwt = require('jsonwebtoken');
 const { User } = require('@contexthub/common');
 const hash = value => crypto.createHash('sha256').update(String(value)).digest('hex');
 const cookieName = '__Host-ctx_google_flow';
+const localCookieName = 'ctx_google_flow_test';
+function isLocalStagingFlow(prefix) {
+  return process.env.NODE_ENV === 'development'
+    && process.env.AUTH_SESSION_COOKIE_NAME === 'ctx_session_test'
+    && prefix === 'CTXHUB_AUTH_GOOGLE'
+    && /^http:\/\/localhost:\d+\/api\/auth\/google\/callback$/.test(process.env.CTXHUB_AUTH_GOOGLE_REDIRECT_URI || '');
+}
 function cookies(request) {
   return Object.fromEntries(String(request.headers.cookie || '').split(';').map(s => s.trim().split('=')));
 }
-function flowCookie(value, maxAge = 600) {
-  return `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+function flowCookie(value, maxAge = 600, local = false) {
+  const name = local ? localCookieName : cookieName;
+  return `${name}=${value}; Path=/; HttpOnly; ${local ? '' : 'Secure; '}SameSite=Lax; Max-Age=${maxAge}`;
 }
 function config(prefix) {
   const clientId = process.env[`${prefix}_CLIENT_ID`];
@@ -33,12 +41,12 @@ async function begin({ reply, prefix, scope, data = {}, offline = false }) {
     code_challenge_method: 'S256', prompt: offline ? 'consent select_account' : 'select_account',
     ...(offline ? { access_type: 'offline' } : {}),
   }).forEach(([k,v]) => url.searchParams.set(k,v));
-  reply.header('Set-Cookie', flowCookie(browser)).header('Cache-Control','no-store');
+  reply.header('Set-Cookie', flowCookie(browser, 600, isLocalStagingFlow(prefix))).header('Cache-Control','no-store');
   return url.toString();
 }
 async function consume(request, prefix) {
   const state = String(request.query?.state || '');
-  const browser = cookies(request)[cookieName];
+  const browser = cookies(request)[isLocalStagingFlow(prefix) ? localCookieName : cookieName];
   if (!state || !browser) throw new Error('GOOGLE_INVALID_STATE');
   const result = await User.db.collection('google_oauth_flows').findOneAndDelete({
     _id: hash(state), browser: hash(browser), prefix, expiresAt: { $gt: new Date() },

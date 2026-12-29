@@ -21,6 +21,7 @@ import { useHostedCheckoutStatus } from './useHostedCheckoutStatus.js'
 import HostedPaymentFrame from './HostedPaymentFrame.jsx'
 import { iyzicoHostedCheckout } from './iyzicoHostedCheckout.js'
 import PlanChangeDialog from './PlanChangeDialog.jsx'
+import CancelSubscriptionDialog from './CancelSubscriptionDialog.jsx'
 
 const TOKENS = {
   '--billing-canvas': '#f4f1ea',
@@ -109,6 +110,7 @@ export default function Billing() {
   const [hostedPaymentPage, setHostedPaymentPage] = useState(null)
   const [hostedCheckoutSession, setHostedCheckoutSession] = useState(null)
   const [planSelection, setPlanSelection] = useState(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
   const [changeError, setChangeError] = useState('')
   const [resumingChange, setResumingChange] = useState(false)
   const currentTenantId = useRef(activeTenantId)
@@ -127,6 +129,11 @@ export default function Billing() {
     refetchInterval: false,
   })
   const contract = contractPresentation(overview.data)
+  const subscription = overview.data?.subscription
+  const subscriptionLive = ['active', 'trialing', 'past_due', 'paused'].includes(subscription?.status)
+  const cancelScheduled = subscriptionLive && Boolean(subscription.cancelAtPeriodEnd)
+  const cancelPending = subscriptionLive && Boolean(subscription.cancellationPending)
+  const canCancel = subscriptionLive && subscription.selfServiceCancel && !cancelScheduled && !cancelPending
 
   useHostedCheckoutStatus(hostedCheckoutSession, activeTenantId, (result) => {
     setHostedPaymentContent('')
@@ -143,7 +150,7 @@ export default function Billing() {
   })
 
   useEffect(() => {
-    setPlanSelection(null); setChangeError('')
+    setPlanSelection(null); setChangeError(''); setCancelOpen(false)
     setHostedPaymentContent(''); setHostedPaymentPage(null); setHostedCheckoutSession(null)
   }, [activeTenantId])
 
@@ -171,6 +178,15 @@ export default function Billing() {
       setHostedCheckoutSession(session)
     } else toast.error(t('billing.change.pending'))
     overview.refetch()
+  }
+
+  const handleCanceled = (result) => {
+    setCancelOpen(false)
+    if (result.status === 'scheduled') toast.success(t('billing.cancel.scheduled', { date: date(result.effectiveAt, locale) }))
+    else if (result.status === 'canceled') toast.success(t('billing.cancel.ended'))
+    else toast.success(t('billing.cancel.pending'))
+    overview.refetch()
+    refreshSession?.().catch(() => {})
   }
 
   const resumeChange = async () => {
@@ -330,6 +346,7 @@ export default function Billing() {
   return (
     <main style={TOKENS} className="min-h-[calc(100vh-4rem)] bg-[var(--billing-canvas)] text-[var(--billing-ink)]">
       <HostedPaymentFrame content={hostedPaymentContent} page={hostedPaymentPage} onClose={() => { setHostedPaymentContent(''); setHostedPaymentPage(null); setHostedCheckoutSession(null); overview.refetch(); refreshSession?.().catch(() => {}) }} onError={(message) => toast.error(message)} t={t} language={i18n.resolvedLanguage} />
+      {cancelOpen && canCancel && <CancelSubscriptionDialog planName={overview.data.tenant.plan.name} online={online} t={t} onClose={() => setCancelOpen(false)} onCanceled={handleCanceled} />}
       {planSelection && <PlanChangeDialog key={`${activeTenantId}:${planSelection.priceId || 'enterprise'}`} selection={planSelection} tenantId={activeTenantId} canManage={canManage} online={online} t={t} locale={locale} onClose={() => setPlanSelection(null)} onCheckout={showChangeCheckout} onError={(message) => toast.error(message)} />}
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <header className="flex flex-col gap-4 border-b border-[var(--billing-line)] pb-6 sm:flex-row sm:items-end sm:justify-between">
@@ -362,9 +379,12 @@ export default function Billing() {
               <p className="mt-2 text-sm text-[var(--billing-muted)]">{t('billing.manage.description')}</p>
               <div className="mt-5 flex flex-wrap gap-3">
                 <button type="button" onClick={() => { setInterval(overview.data.subscription.interval); scrollTo('billing-plans') }} className="rounded-xl bg-[var(--billing-accent)] px-4 py-3 text-sm font-semibold text-white">{t('billing.manage.plans')}</button>
-                <button type="button" onClick={() => portal.mutate()} disabled={!online || portal.isLoading || portal.isPending} className="rounded-xl border border-[var(--billing-line)] px-4 py-3 text-sm font-semibold disabled:opacity-50">{t(portal.isLoading || portal.isPending ? 'billing.portal.opening' : 'billing.manage.card')}</button>
+                <button type="button" onClick={() => portal.mutate()} disabled={!online || !subscriptionLive || cancelScheduled || cancelPending || portal.isLoading || portal.isPending} className="rounded-xl border border-[var(--billing-line)] px-4 py-3 text-sm font-semibold disabled:opacity-50">{t(portal.isLoading || portal.isPending ? 'billing.portal.opening' : 'billing.manage.card')}</button>
                 <button type="button" onClick={() => setPlanSelection({ enterprise: true, tenantName: overview.data.tenant.name })} className="rounded-xl border border-[var(--billing-line)] px-4 py-3 text-sm font-semibold">{t('billing.change.enterpriseTitle')}</button>
+                {canCancel && <button type="button" onClick={() => setCancelOpen(true)} disabled={!online} className="rounded-xl border border-[var(--billing-line)] px-4 py-3 text-sm font-semibold text-[var(--billing-warn)] disabled:opacity-50">{t('billing.cancel.open')}</button>}
               </div>
+              {cancelScheduled && <p role="status" className="mt-5 rounded-xl bg-[var(--billing-accent-soft)] p-4 text-sm">{t('billing.cancel.scheduled', { date: date(subscription.currentPeriodEnd, locale) })}</p>}
+              {cancelPending && <p role="status" className="mt-5 rounded-xl bg-[var(--billing-accent-soft)] p-4 text-sm">{t('billing.cancel.pending')}</p>}
               <p className="mt-4 text-xs leading-5 text-[var(--billing-muted)]">{t('billing.manage.scope')}</p>
               {overview.data.planChange && <div role="status" className="mt-5 rounded-xl bg-[var(--billing-accent-soft)] p-4 text-sm">
                 <p>{t(overview.data.planChange.paid ? 'billing.change.paidPending' : 'billing.change.pending')}</p>
@@ -385,9 +405,9 @@ export default function Billing() {
                 <p className="mt-5 text-sm text-[var(--billing-muted)]">{t('billing.active.accountLine', { tenant: overview.data.tenant.name, account: overview.data.account.name })}</p>
               </div>
               <div className="border-t border-[var(--billing-line)] bg-[var(--billing-accent)] p-6 text-white lg:border-l lg:border-t-0 sm:p-8">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/70">{t(contract.managed ? 'billing.period.contract' : 'billing.period.next')}</p>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/70">{t(contract.managed ? 'billing.period.contract' : cancelScheduled ? 'billing.period.ends' : 'billing.period.next')}</p>
                 <p className="mt-3 text-2xl font-semibold">{contract.managed ? t('billing.period.byContract') : date(overview.data.subscription?.currentPeriodEnd, locale)}</p>
-                <p className="mt-2 text-sm text-white/75">{t(contract.managed ? 'billing.period.contractDescription' : overview.data.subscription?.cancelAtPeriodEnd ? 'billing.period.canceling' : 'billing.period.renewal')}</p>
+                <p className="mt-2 text-sm text-white/75">{t(contract.managed ? 'billing.period.contractDescription' : cancelScheduled ? 'billing.period.canceling' : 'billing.period.renewal')}</p>
               </div>
             </section>
 
@@ -570,8 +590,8 @@ export default function Billing() {
                     const canOpenProfile = !enterprise && !current && !hasSubscription && canManage && online && !overview.data.paymentRouting?.profileComplete
                     const upgrade = hasSubscription && overview.data.tenant.plan.slug === 'pro' && plan.slug === 'promax'
                     const sameInterval = price?.interval === overview.data.subscription?.interval
-                    const canUpgrade = upgrade && sameInterval && canManage && online && checkoutAvailable && price?.checkoutReady && price?.id && overview.data.paymentRouting?.planChangeAvailable && !overview.data.planChange
-                    const buttonLabel = upgrade ? t(!sameInterval ? 'billing.change.sameInterval' : overview.data.paymentRouting?.planChangeAvailable ? 'billing.change.preview' : 'billing.change.unavailable') : checkoutButtonLabel(t, { current, enterprise, checkoutAvailable, checkoutReady: price?.checkoutReady, hasProfile: overview.data.paymentRouting?.profileComplete, hasSubscription })
+                    const canUpgrade = upgrade && sameInterval && canManage && online && checkoutAvailable && price?.checkoutReady && price?.id && overview.data.paymentRouting?.planChangeAvailable && !overview.data.planChange && !cancelScheduled && !cancelPending
+                    const buttonLabel = (cancelScheduled || cancelPending) && !current && !enterprise ? t('billing.cancel.afterPeriod') : upgrade ? t(!sameInterval ? 'billing.change.sameInterval' : overview.data.paymentRouting?.planChangeAvailable ? 'billing.change.preview' : 'billing.change.unavailable') : checkoutButtonLabel(t, { current, enterprise, checkoutAvailable, checkoutReady: price?.checkoutReady, hasProfile: overview.data.paymentRouting?.profileComplete, hasSubscription })
                     return <article id={`billing-plan-${plan.slug}`} key={plan.id} className={`flex flex-col scroll-mt-24 rounded-2xl border bg-[var(--billing-surface)] p-6 shadow-sm ${current || requested || highlighted ? 'border-[var(--billing-accent)] ring-2 ring-[var(--billing-accent-soft)]' : 'border-[var(--billing-line)]'}`}>
                       <div className="flex items-center justify-between gap-3"><p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--billing-accent)]">{t(`billing.plan.${plan.slug}.badge`, { defaultValue: plan.marketing?.badge || plan.name })}</p>{current && <span className="rounded-full bg-[var(--billing-accent-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--billing-accent)]">{t('billing.plans.active')}</span>}</div>
                       <h3 className="mt-2 text-2xl font-semibold">{plan.name}</h3>

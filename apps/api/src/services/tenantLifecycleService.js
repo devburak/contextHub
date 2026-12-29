@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
-const bcrypt = require('bcryptjs');
 const common = require('@contexthub/common');
+const accountProofService = require('./accountProofService');
 const edgeGatewaySyncService = require('./edgeGatewaySyncService');
 const { invalidateTenantOriginPolicyCache } = require('./tenantOriginPolicy');
 const billingCancellationService = require('./billing/billingCancellationService');
@@ -39,6 +39,8 @@ const {
   Template,
   Content,
   ContentVersion,
+  ContentMarkdown,
+  TenantTextFile,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -85,15 +87,13 @@ async function requireOwner(tenantId, userId) {
   return membership;
 }
 
-async function verifyPassword(userId, password) {
+async function verifyIdentity(userId, payload, scope) {
   const user = await User.findById(userId);
   if (!user || user.status !== 'active') {
     throw lifecycleError('Aktif kullanıcı bulunamadı', 'UserNotFound', 404);
   }
-  if (!password || !await bcrypt.compare(password, user.password)) {
-    throw lifecycleError('Şifre hatalı', 'InvalidPassword', 401);
-  }
-  return user;
+  const proof = await accountProofService.verify(user, payload, scope);
+  return { user, proof };
 }
 
 async function getDeletionPreflight(tenantId, userId) {
@@ -166,7 +166,7 @@ async function revokeTenantApiTokens(tenantId, now) {
 }
 
 async function deleteTenant(tenantId, userId, payload = {}, request = null) {
-  const user = await verifyPassword(userId, payload.currentPassword);
+  const { user, proof } = await verifyIdentity(userId, payload, { action: 'tenant-delete', tenantId });
   await requireOwner(tenantId, userId);
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw lifecycleError('Varlık bulunamadı', 'TenantNotFound', 404);
@@ -182,9 +182,11 @@ async function deleteTenant(tenantId, userId, payload = {}, request = null) {
       duplicate: true,
     };
   }
+  await proof.consume();
 
   const now = new Date();
   const deletionRequestId = crypto.randomUUID();
+  tenant.statusBeforeDeletion = tenant.status;
   tenant.status = 'deletion_pending';
   tenant.deletedAt = now;
   tenant.deletedBy = userId;
@@ -263,7 +265,7 @@ async function deleteTenant(tenantId, userId, payload = {}, request = null) {
 }
 
 async function restoreTenant(tenantId, userId, payload = {}, request = null) {
-  const user = await verifyPassword(userId, payload.currentPassword);
+  const { user, proof } = await verifyIdentity(userId, payload, { action: 'tenant-restore', tenantId });
   await requireOwner(tenantId, userId);
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw lifecycleError('Varlık bulunamadı', 'TenantNotFound', 404);
@@ -277,17 +279,26 @@ async function restoreTenant(tenantId, userId, payload = {}, request = null) {
   if (tenant.purgeAfter && tenant.purgeAfter <= new Date()) {
     throw lifecycleError('Geri alma süresi sona erdi', 'TenantRestoreWindowExpired', 409);
   }
+  await proof.consume();
 
   const now = new Date();
   const warnings = [];
   const subscription = await BillingSubscription.findOne({ tenantId });
-  const cancellationWasRequested = Boolean(subscription?.cancellationRequestedAt)
-    || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription?.status);
+  // A subscription cancelled for the end of a paid period still covers that period.
+  const paidUntilLater = Boolean(subscription?.cancelAtPeriodEnd)
+    && ['active', 'trialing'].includes(subscription.status) && subscription.currentPeriodEnd > now;
+  const cancellationWasRequested = !paidUntilLater && (Boolean(subscription?.cancellationRequestedAt)
+    || TERMINAL_SUBSCRIPTION_STATUSES.has(subscription?.status));
   if (cancellationWasRequested) {
     await tenantSubscriptionService.applyPlanToTenant(tenant, 'free');
   }
   // Restoring an abandoned paid signup must not grant a second usable Free tenant.
   tenant.status = tenant.requestedPlanSlug ? 'pending_payment' : 'active';
+  // Silip geri almak, varlığa uygulanmış bir askıyı kaldırmamalı.
+  if (['suspended', 'inactive'].includes(tenant.statusBeforeDeletion)) {
+    tenant.status = tenant.statusBeforeDeletion;
+  }
+  tenant.statusBeforeDeletion = null;
   tenant.deletedAt = null;
   tenant.deletedBy = null;
   tenant.deletionReason = '';
@@ -360,6 +371,8 @@ const PURGE_MODELS = [
   Template,
   Content,
   ContentVersion,
+  ContentMarkdown,
+  TenantTextFile,
   CustomFieldDefinition,
   ContentCustomFieldIndex,
   TenantSettings,
@@ -379,7 +392,7 @@ const PURGE_MODELS = [
   BillingCheckoutSession,
 ].filter(Boolean);
 
-async function purgeTenant(tenantId, now = new Date()) {
+async function purgeTenant(tenantId, now = new Date(), { purgeExtensions } = {}) {
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) return { status: 'not_found' };
   if (tenant.purgedAt) return { status: 'already_purged', purgedAt: tenant.purgedAt };
@@ -401,8 +414,20 @@ async function purgeTenant(tenantId, now = new Date()) {
   }
   if (openInvoices > 0) return { status: 'open_invoices', count: openInvoices };
 
+  // First, because plugins read their own settings, which are deleted below.
+  let extensions = {};
+  try {
+    extensions = purgeExtensions ? await purgeExtensions(tenant._id) : {};
+  } catch (error) {
+    tenant.lifecycleError = `extension_purge: ${error.code || error.name}`;
+    await tenant.save();
+    return { status: 'extension_purge_failed', error: error.message };
+  }
+
   const mediaService = require('./mediaService');
   const media = await mediaService.purgeTenantMedia({ tenantId });
+  const markdown = await require('./contentMarkdown/queue').purgeTenantFiles(tenant);
+  await require('./tenantTextFiles').purgeTenantFiles(tenant);
   // Files submitted through forms live in the private bucket.
   const formUploads = await require('./formUploadService').purgeTenantUploads({ tenantId });
   const deleted = {};
@@ -427,9 +452,9 @@ async function purgeTenant(tenantId, now = new Date()) {
     tenant: tenant._id,
     action: 'tenant.purge',
     description: 'Tenant-scoped operational data physically purged',
-    metadata: { deleted, media, formUploads },
+    metadata: { deleted, media, markdown, extensions, formUploads },
   });
-  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, formUploads };
+  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown, extensions, formUploads };
 }
 
 async function reconcileDeletedTenantControls() {
@@ -463,9 +488,7 @@ async function reconcileDeletedTenantControls() {
     if (subscription?.cancellationRequestedAt
         && !TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)
         && !subscription.cancelAtPeriodEnd) {
-      const cancellation = await billingCancellationService.requestTenantCancellation(tenant._id, {
-        effectiveFrom: 'immediately',
-      });
+      const cancellation = await billingCancellationService.requestTenantCancellation(tenant._id);
       if (cancellation.error) warnings.push(`billing: ${cancellation.error}`);
     }
 
@@ -476,7 +499,7 @@ async function reconcileDeletedTenantControls() {
   return results;
 }
 
-async function purgeDueTenants(now = new Date()) {
+async function purgeDueTenants(now = new Date(), options = {}) {
   const tenants = await Tenant.find({
     status: 'deleted',
     purgedAt: null,
@@ -485,7 +508,7 @@ async function purgeDueTenants(now = new Date()) {
   }).select('_id');
   const results = [];
   for (const tenant of tenants) {
-    results.push({ tenantId: tenant._id.toString(), ...(await purgeTenant(tenant._id, now)) });
+    results.push({ tenantId: tenant._id.toString(), ...(await purgeTenant(tenant._id, now, options)) });
   }
   return results;
 }

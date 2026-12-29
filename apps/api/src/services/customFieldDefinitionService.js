@@ -1,6 +1,7 @@
 const { CustomFieldDefinition, ContentCustomFieldIndex, Content } = require('@contexthub/common')
 const mongoose = require('mongoose')
 
+const contentMarkdown = require('./contentMarkdown/queue')
 const ObjectId = mongoose.Types.ObjectId
 const RESERVED_FIELD_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 const FIELD_TYPES = new Set([
@@ -194,6 +195,7 @@ async function createDefinition({ tenantId, userId, payload }) {
     updatedBy: userId && ObjectId.isValid(userId) ? new ObjectId(userId) : null
   }).then((doc) => doc.toObject())
 
+  if (definition.public) contentMarkdown.relatedChanged(tenantId)
   await rebuildIndexForDefinition({ tenantId, definition })
   return definition
 }
@@ -226,6 +228,7 @@ async function updateDefinition({ tenantId, definitionId, userId, payload }) {
     { new: true }
   ).lean()
 
+  if (existing.public || updated.public) contentMarkdown.relatedChanged(tenantId)
   await rebuildIndexForDefinition({ tenantId, definition: updated })
   return updated
 }
@@ -241,6 +244,7 @@ async function deleteDefinition({ tenantId, definitionId }) {
   }
 
   const result = await CustomFieldDefinition.deleteOne({ tenantId, _id: definitionId })
+  if (definition.public) contentMarkdown.relatedChanged(tenantId)
   await ContentCustomFieldIndex.deleteMany({ tenantId, key: definition.key })
   return { deleted: result.deletedCount }
 }

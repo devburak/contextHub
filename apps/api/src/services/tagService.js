@@ -1,5 +1,6 @@
 const { Tag } = require('@contexthub/common')
 const mongoose = require('mongoose')
+const { containsText } = require('../lib/searchPattern')
 
 const ObjectId = mongoose.Types.ObjectId
 
@@ -32,10 +33,6 @@ function slugify(value = '') {
     .replace(/^-+|-+$/g, '')
 }
 
-function escapeRegExp(value = '') {
-  return value.replace(/[-\\/^$*+?.()|[\]{}]/g, '\\$&')
-}
-
 async function listTags({ tenantId, search, page, limit, ids }) {
   const query = { tenantId }
 
@@ -49,9 +46,8 @@ async function listTags({ tenantId, search, page, limit, ids }) {
   }
 
   if (search) {
-    const escaped = escapeRegExp(search)
-    const regex = new RegExp(escaped, 'i')
-    query.$or = [{ title: regex }, { slug: regex }]
+    const matches = containsText(search)
+    query.$or = [{ title: matches }, { slug: matches }]
   }
 
   const sort = { title: 1 }

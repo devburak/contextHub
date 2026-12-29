@@ -22,6 +22,9 @@ const {
   entryListQuerySchema
 } = require('../services/collectionValidation');
 
+const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
+const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission');
+
 const dataLabelsSchema = {
   type: 'object',
   description: 'Enum labels per field key. Values are locale maps or arrays for multi-select enums.',
@@ -73,6 +76,8 @@ function parseValidationError(validation) {
 
 function handleServiceError(reply, error) {
   switch (error.code) {
+    case PUBLISH_PERMISSION_REQUIRED:
+      return sendPublishPermissionRequired(reply);
     case 'DuplicateCollectionKey':
       return reply.code(409).send({ error: error.code, message: error.message });
     case 'DuplicateFieldKey':
@@ -98,6 +103,7 @@ async function collectionRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
 
   fastify.get('/collections', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -111,7 +117,7 @@ async function collectionRoutes(fastify) {
     try {
       const collections = await listCollectionTypes({
         tenantId: request.tenantId,
-        status: request.query.status
+        status: readsPublishedOnly(request) ? 'active' : request.query.status
       });
       return reply.send({ collections });
     } catch (error) {
@@ -244,6 +250,7 @@ async function collectionRoutes(fastify) {
   });
 
   fastify.post('/collections/:key/entries', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     const validation = entryPayloadSchema.safeParse(request.body);
@@ -257,6 +264,7 @@ async function collectionRoutes(fastify) {
 
     try {
       const entry = await createEntry({
+        draftsOnly: request.draftsOnly,
         tenantId: request.tenantId,
         collectionKey: request.params.key,
         payload: validation.data,
@@ -270,6 +278,7 @@ async function collectionRoutes(fastify) {
   });
 
   fastify.put('/collections/:key/entries/:id', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor]
   }, async (request, reply) => {
     const validation = entryPayloadSchema.safeParse(request.body);
@@ -283,6 +292,7 @@ async function collectionRoutes(fastify) {
 
     try {
       const entry = await updateEntry({
+        draftsOnly: request.draftsOnly,
         tenantId: request.tenantId,
         collectionKey: request.params.key,
         entryId: request.params.id,

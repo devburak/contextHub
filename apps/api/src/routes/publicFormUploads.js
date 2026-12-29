@@ -1,5 +1,5 @@
 const { tenantContext } = require('../middleware/auth');
-const { checkRequestLimit } = require('../middleware/requestLimitGuard');
+const { requestLimitHook } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const formUploadService = require('../services/formUploadService');
 const localRedisClient = require('../lib/localRedis');
@@ -120,7 +120,7 @@ const uploadParams = {
  */
 async function publicFormUploadRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
-  fastify.addHook('preHandler', checkRequestLimit);
+  fastify.addHook('preHandler', requestLimitHook);
 
   fastify.post('/public/forms/:formId/uploads/session', {
     schema: {

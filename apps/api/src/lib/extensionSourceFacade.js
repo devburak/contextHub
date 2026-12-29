@@ -40,6 +40,7 @@ const TENANT_BACKUP_MODEL_NAMES = Object.freeze([
   'CustomFieldDefinition',
   'ContentCustomFieldIndex',
   'TenantSettings',
+  'TenantTextFile',
   'Gallery',
   'PlacementDefinition',
   'PlacementEvent',
@@ -54,6 +55,24 @@ const TENANT_BACKUP_MODEL_NAMES = Object.freeze([
   'DomainEventDeadLetter',
   'ExtensionTenantSetting'
 ])
+
+// The export carries what a tenant can restore or refer to. Account state and
+// values that only work inside this installation are not part of it.
+const USER_BACKUP_FIELDS = Object.freeze([
+  '_id', 'tenantId', 'email', 'firstName', 'lastName', 'status', 'createdAt', 'updatedAt'
+])
+const BACKUP_OMITTED_FIELDS = Object.freeze({
+  ApiToken: Object.freeze(['hash']),
+  Membership: Object.freeze(['inviteTokenHash', 'inviteTokenExpiresAt']),
+  FormDefinition: Object.freeze(['webhooks.secret']),
+  Webhook: Object.freeze(['secret', 'configEncrypted'])
+})
+
+function backupProjection(modelName) {
+  if (modelName === 'User') return Object.fromEntries(USER_BACKUP_FIELDS.map((field) => [field, 1]))
+  const omitted = BACKUP_OMITTED_FIELDS[modelName]
+  return omitted ? Object.fromEntries(omitted.map((field) => [field, 0])) : undefined
+}
 
 function requiredString(value, label) {
   const normalized = String(value ?? '').trim()
@@ -142,7 +161,7 @@ async function* defaultStreamTenantBackupRecords({ tenantId }) {
     // Cursor casting precedes tenant middleware. Supply the schema-typed tenant
     // so middleware cannot replace an ObjectId filter with the context string.
     const scopedTenantId = model.schema.path('tenantId').cast(tenantId)
-    const cursor = model.find({ tenantId: scopedTenantId })
+    const cursor = model.find({ tenantId: scopedTenantId }, backupProjection(modelName))
       .setOptions({ tenantId: scopedTenantId }).lean().cursor()
     for await (const document of cursor) {
       if (String(document.tenantId) !== tenantId) {
@@ -339,6 +358,7 @@ module.exports = {
   createExtensionSourceFacade,
   __testables: {
     TENANT_BACKUP_MODEL_NAMES,
+    backupProjection,
     backupRecord,
     normalizeBackupFile,
     normalizeLocalizedLabel,

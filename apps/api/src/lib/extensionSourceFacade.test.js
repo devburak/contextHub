@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   ExtensionSourceFacadeError,
-  createExtensionSourceFacade
+  createExtensionSourceFacade,
+  __testables
 } from './extensionSourceFacade'
 
 describe('extension source facade', () => {
@@ -143,9 +144,11 @@ describe('extension source facade', () => {
     const tenantContext = require('@contexthub/common/src/tenantContext')
     const tenantId = '6aa93a1c598fe8af8f482717'
     vi.spyOn(common.Tenant, 'findOne').mockReturnValue({ lean: async () => ({ _id: new common.mongoose.Types.ObjectId(tenantId), slug: 'tenant' }) })
+    const projections = {}
     for (const model of Object.values(common)) {
       if (!model?.schema?.path('tenantId') || !model.find) continue
-      vi.spyOn(model, 'find').mockImplementation(() => {
+      vi.spyOn(model, 'find').mockImplementation((_filter, projection) => {
+        projections[model.modelName] = projection
         let options = {}
         const query = { setOptions(value) { options = value; return this }, lean() { return this }, cursor() {
           return (async function* () {
@@ -163,7 +166,38 @@ describe('extension source facade', () => {
       for await (const record of createExtensionSourceFacade().streamTenantBackupRecords({ tenantId })) records.push(record)
       expect(records.map(record => record.collection)).toEqual(['tenants', 'collectionentries'])
       expect(records.every(record => record.tenantId === tenantId)).toBe(true)
+      expect(projections.User).toEqual(__testables.backupProjection('User'))
+      expect(projections.Webhook).toEqual(__testables.backupProjection('Webhook'))
     })
+  })
+
+  it('reads only the fields a tenant export is meant to carry', async () => {
+    const { createRequire } = await import('node:module')
+    const common = createRequire(import.meta.url)('@contexthub/common')
+    const { TENANT_BACKUP_MODEL_NAMES, backupProjection } = __testables
+    // Names that look alike but hold ordinary data.
+    const ordinary = new Set(['ContentCustomFieldIndex.valueTokens', 'WebhookOutbox.leaseToken'])
+    const internal = /pass|secret|token|hash|encrypted|credential|recovery|private/i
+    const unexpected = []
+
+    const visit = (modelName, schema, prefix, projection) => {
+      for (const [name, type] of Object.entries(schema.paths)) {
+        const path = prefix + name
+        const included = Object.values(projection).includes(1)
+          ? projection[path] === 1
+          : projection[path] !== 0
+        if (!included || type.options.select === false) continue
+        if (internal.test(path) && !ordinary.has(`${modelName}.${path}`)) unexpected.push(`${modelName}.${path}`)
+        if (type.schema) visit(modelName, type.schema, `${path}.`, projection)
+      }
+    }
+    for (const modelName of ['Tenant', ...TENANT_BACKUP_MODEL_NAMES]) {
+      visit(modelName, common[modelName].schema, '', backupProjection(modelName) || {})
+    }
+
+    expect(unexpected).toEqual([])
+    expect(TENANT_BACKUP_MODEL_NAMES).toContain('TenantTextFile')
+    expect(Object.keys(backupProjection('User'))).toEqual(expect.arrayContaining(['_id', 'tenantId', 'email']))
   })
 
   it('forwards one explicit tenant identity to each privileged backup source', async () => {

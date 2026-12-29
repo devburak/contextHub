@@ -57,6 +57,41 @@ describe('extension restore facade', () => {
     await expect(facade.upsert({ collection: 'formresponses', id: DOCUMENT_ID, tenantId: TENANT_ID, document: { ...document, createdBy: DOCUMENT_ID } })).rejects.toMatchObject({ code: 'EXTENSION_RESTORE_USER_REFERENCE_FORBIDDEN' })
   })
 
+  it('restores a tenant text by name and queues its public copy', async () => {
+    const existingId = new mongoose.Types.ObjectId()
+    const tenantId = new mongoose.Types.ObjectId(TENANT_ID)
+    const document = mongoose.mongo.BSON.EJSON.serialize({
+      _id: new mongoose.Types.ObjectId(DOCUMENT_ID), tenantId, name: 'llms.txt', content: 'From backup',
+      published: true, version: 2, revision: 3, key: 'old-slug/text/llms.txt', syncPending: false
+    }, { relaxed: false })
+    const row = { collection: 'tenanttextfiles', id: DOCUMENT_ID, tenantId: TENANT_ID, document }
+    const create = (existing) => {
+      const collection = {
+        findOne: vi.fn(async (filter) => (filter.name ? existing : null)),
+        updateOne: vi.fn().mockResolvedValue({ upsertedCount: 1 }),
+        replaceOne: vi.fn().mockResolvedValue({})
+      }
+      return { collection, facade: createExtensionRestoreFacade({ connection: { db: { collection: () => collection } } }) }
+    }
+
+    const empty = create(null)
+    await expect(empty.facade.upsert({ ...row, onlyMissing: true })).resolves.toEqual({ upserted: 1, skipped: 0 })
+    expect(empty.collection.updateOne).toHaveBeenCalledWith(
+      { tenantId, name: 'llms.txt' },
+      { $setOnInsert: expect.objectContaining({ content: 'From backup', version: 2, key: '', syncPending: true, nextSyncAt: expect.any(Date) }) },
+      { upsert: true }
+    )
+
+    const filled = create({ _id: existingId, version: 7, revision: 9, key: 'tenant-a/text/llms.txt' })
+    await expect(filled.facade.upsert({ ...row, onlyMissing: true })).resolves.toEqual({ upserted: 0, skipped: 1 })
+    expect(filled.collection.updateOne).not.toHaveBeenCalled()
+    await expect(filled.facade.upsert(row)).resolves.toEqual({ upserted: 1 })
+    const [filter, replacement] = filled.collection.replaceOne.mock.calls[0]
+    expect(filter).toEqual({ tenantId, name: 'llms.txt' })
+    expect(replacement).toMatchObject({ content: 'From backup', version: 8, revision: 10, key: 'tenant-a/text/llms.txt', syncPending: true })
+    expect(replacement).not.toHaveProperty('_id')
+  })
+
   it('rejects identity collections and user references at the core boundary', async () => {
     const facade = createExtensionRestoreFacade({
       connection: { db: { collection: vi.fn() } },

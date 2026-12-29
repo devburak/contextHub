@@ -44,8 +44,11 @@ describe('account and tenant deletion lifecycle contract', () => {
       userRoutes.indexOf("fastify.post('/users/invite'")
     );
 
-    expect(tenantDelete).toContain("required: ['currentPassword', 'confirmation']");
-    expect(accountDelete).toContain("required: ['currentPassword', 'confirmation']");
+    for (const route of [tenantDelete, accountDelete]) {
+      expect(route).toContain("required: ['confirmation']");
+      expect(route).toMatch(/anyOf: (?:accountProofService\.)?proofBodyAnyOf/);
+      expect(route).toContain('rateLimit');
+    }
     expect(tenantDelete).toContain('additionalProperties: false');
     expect(accountDelete).toContain('additionalProperties: false');
   });

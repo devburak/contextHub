@@ -25,6 +25,8 @@ Available triggers include `onLoad`, `afterDelay`, `onScroll`, `onExit`, `onClic
 5. Instrument impression and conversion events before sending production traffic.
 6. Run long enough to cover normal traffic cycles; do not stop only when a favorable result appears.
 
+Send the `_id` of every experience back when you update a whole placement. An experience without its `_id` is created anew, and earlier events stay with the old one.
+
 The decision engine performs weighted allocation, not deterministic user bucketing. Persist the chosen experience in your application when a visitor must remain in the same variant across a journey.
 
 ## Read results
@@ -34,7 +36,7 @@ GET https://api.ctxhub.net/api/placements/:id/ab-test
 GET https://api.ctxhub.net/api/placements/:id/experiences/:expId/funnel
 ```
 
-The A/B report compares experience-level outcomes. The funnel endpoint shows the sequence of recorded steps for one experience. Interpret conversion rate together with sample size, collection quality, schedule, eligibility rules, and frequency caps.
+The A/B report compares experience-level outcomes. `winner` is `null` unless `result.status` is `winner`. The other states are `insufficient_data` (fewer than 100 impressions for an active experience or fewer than 10 conversions in total), `no_clear_winner` (the difference may be chance), and `single_variant`. The funnel endpoint shows the sequence of recorded steps for one experience. Interpret conversion rate together with sample size, collection quality, schedule, eligibility rules, and frequency caps.
 
 ## Release a winner
 

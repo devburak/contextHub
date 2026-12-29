@@ -1,4 +1,6 @@
 const { Tenant, mongoose } = require('@contexthub/common');
+const { hasStoredBranding, prepareRestoredBranding } = require('../services/brandProfile');
+const tenantSettingsService = require('../services/tenantSettingsService');
 
 const TENANT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const RESTORABLE_COLLECTIONS = Object.freeze([
@@ -22,6 +24,7 @@ const RESTORABLE_COLLECTIONS = Object.freeze([
   'tags',
   'taxonomies',
   'templates',
+  'tenanttextfiles',
   'terms'
 ]);
 const USER_REFERENCE_FIELDS = new Set([
@@ -73,7 +76,53 @@ function createExtensionRestoreFacade(options = {}) {
     });
   }
 
+  function brandingRecord(tenantId) {
+    return database().collection('tenantsettings').findOne({ tenantId }, { projection: { branding: 1 } });
+  }
+
   return Object.freeze({
+    async inspectTenantBranding({ tenantId, branding } = {}) {
+      const targetTenantId = new mongoose.Types.ObjectId(normalizeTenantId(tenantId));
+      const previous = await brandingRecord(targetTenantId);
+      const exists = hasStoredBranding(previous?.branding);
+      const value = mongoose.mongo.BSON.EJSON.deserialize(branding);
+      const available = exists ? hasStoredBranding(value) : Boolean(await prepareRestoredBranding(targetTenantId, value));
+      return Object.freeze({ available, exists });
+    },
+
+    async restoreTenantBranding({ tenantId, branding } = {}) {
+      const normalizedTenantId = normalizeTenantId(tenantId);
+      const targetTenantId = new mongoose.Types.ObjectId(normalizedTenantId);
+      const previous = await brandingRecord(targetTenantId);
+      if (hasStoredBranding(previous?.branding)) return Object.freeze({ restored: false, reason: 'existing' });
+      const prepared = await prepareRestoredBranding(
+        targetTenantId, mongoose.mongo.BSON.EJSON.deserialize(branding), { resolveMedia: true }
+      );
+      if (!prepared || !hasStoredBranding(prepared.branding)) {
+        return Object.freeze({ restored: false, reason: 'empty', omittedImages: prepared?.omittedImages ?? 0 });
+      }
+
+      const collection = database().collection('tenantsettings');
+      const updatedAt = new Date();
+      const values = { branding: prepared.branding, updatedAt };
+      const result = previous
+        ? await collection.updateOne({
+          _id: previous._id,
+          tenantId: targetTenantId,
+          branding: Object.hasOwn(previous, 'branding') ? previous.branding : { $exists: false }
+        }, { $set: values })
+        : await collection.updateOne({ tenantId: targetTenantId }, {
+          $setOnInsert: { ...values, createdAt: updatedAt }
+        }, { upsert: true });
+      const restored = Boolean(result.modifiedCount || result.upsertedCount);
+      if (restored) await tenantSettingsService.notifyBrandingRestored(normalizedTenantId, updatedAt);
+      return Object.freeze({
+        restored,
+        ...(restored ? {} : { reason: 'existing' }),
+        omittedImages: prepared.omittedImages
+      });
+    },
+
     async getTenant({ tenantId } = {}) {
       return findTenant(tenantId);
     },
@@ -143,6 +192,7 @@ function createExtensionRestoreFacade(options = {}) {
         );
       }
       decoded.tenantId = targetTenantId;
+      if (name === 'tenanttextfiles') return upsertTextFile(database().collection(name), decoded, onlyMissing);
       if (onlyMissing) {
         const result = await database().collection(name).updateOne(
           { _id: documentId, tenantId: targetTenantId },
@@ -188,6 +238,31 @@ function createExtensionRestoreFacade(options = {}) {
       });
     }
   });
+}
+
+// A tenant has one row per text name, so the name decides which row is written,
+// not the id from the backup. The text worker then writes the public copy again.
+async function upsertTextFile(collection, decoded, onlyMissing) {
+  const { _id, ...document } = decoded;
+  const identity = { tenantId: decoded.tenantId, name: decoded.name };
+  const existing = await collection.findOne(identity, { projection: { version: 1, revision: 1, key: 1 } });
+  if (existing && onlyMissing) return Object.freeze({ upserted: 0, skipped: 1 });
+  const next = (field) => Math.max(Number(document[field]) || 0, existing ? (Number(existing[field]) || 0) + 1 : 0);
+  Object.assign(document, {
+    // Writers send the version back, so a text they have not seen must raise it.
+    version: next('version'),
+    revision: next('revision'),
+    key: existing?.key || '',
+    syncPending: true,
+    nextSyncAt: new Date(),
+    syncAttempts: 0
+  });
+  if (onlyMissing) {
+    const result = await collection.updateOne(identity, { $setOnInsert: { _id, ...document } }, { upsert: true });
+    return Object.freeze({ upserted: result.upsertedCount || 0, skipped: result.upsertedCount ? 0 : 1 });
+  }
+  await collection.replaceOne(identity, existing ? document : { _id, ...document }, { upsert: true });
+  return Object.freeze({ upserted: 1 });
 }
 
 function normalizeTenantId(value) {

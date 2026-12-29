@@ -17,6 +17,9 @@ function queryResult(value) {
   return query
 }
 
+// The database runs the pattern; V8 reads the same syntax.
+const matches = ({ $regex, $options }, text) => new RegExp($regex, $options).test(text)
+
 function mockContentList(items = []) {
   const query = queryResult(items)
   vi.spyOn(common.Content, 'find').mockReturnValue(query)
@@ -93,19 +96,34 @@ describe('content list read contracts', () => {
     })
     const categoryQuery = common.Category.find.mock.calls[0][0]
     expect(categoryQuery.tenantId).toBe(tenantId)
-    expect(categoryQuery.name.test('prefix A+B[ suffix')).toBe(true)
-    expect(categoryQuery.name.test('aaab')).toBe(false)
+    expect(matches(categoryQuery.name, 'prefix A+B[ suffix')).toBe(true)
+    expect(matches(categoryQuery.name, 'aaab')).toBe(false)
     const tagQuery = common.Tag.find.mock.calls[0][0]
     expect(tagQuery.tenantId).toBe(tenantId)
     for (const clause of tagQuery.$or) {
-      expect(Object.values(clause)[0].test('prefix A+B[ suffix')).toBe(true)
-      expect(Object.values(clause)[0].test('aaab')).toBe(false)
+      expect(matches(Object.values(clause)[0], 'prefix A+B[ suffix')).toBe(true)
+      expect(matches(Object.values(clause)[0], 'aaab')).toBe(false)
     }
     expect(common.Content.find).toHaveBeenCalledWith({
       tenantId,
       categories: { $in: [new mongoose.Types.ObjectId(contentId), matchedId] },
       tags: { $in: [new mongoose.Types.ObjectId(versionId)] },
     })
+  })
+
+  it('finds Turkish titles, summaries and custom fields in either letter case', async () => {
+    mockContentList()
+    vi.spyOn(common.CustomFieldDefinition, 'find').mockReturnValue(queryResult([{ key: 'city' }]))
+    vi.spyOn(common.ContentCustomFieldIndex, 'find').mockReturnValue(queryResult([{ contentId }]))
+    await contentService.listContents({ tenantId, filters: { search: '  istanbul   ışık ' } })
+
+    const [title, summary, slug, custom] = common.Content.find.mock.calls[0][0].$or
+    expect(matches(title.title, 'İstanbul Işık Festivali')).toBe(true)
+    expect(matches(summary.summary, 'İSTANBUL IŞIK FESTİVALİ')).toBe(true)
+    expect(slug).toEqual({ slug: 'istanbul ışık' })
+    expect(custom).toEqual({ _id: { $in: [new mongoose.Types.ObjectId(contentId)] } })
+    const [value] = common.ContentCustomFieldIndex.find.mock.calls[0][0].$or
+    expect(matches(value.valueString, 'İstanbul Işık')).toBe(true)
   })
 
   it.each(['', '   ', 'a'.repeat(201)])('rejects blank or excessive name filters', async (name) => {

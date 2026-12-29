@@ -46,6 +46,12 @@ const apiUsageSchema = new mongoose.Schema({
     default: 0,
   },
   
+  // Part of totalCalls that was answered from the edge cache, as last reported.
+  edgeCalls: {
+    type: Number,
+    default: 0,
+  },
+  
   // Breakdown by endpoint (optional, for detailed analytics)
   endpointBreakdown: [{
     endpoint: String,

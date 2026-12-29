@@ -12,6 +12,8 @@ const { createExtensionEntitlementFacade } = require('./extensionEntitlementFaca
 const { createExtensionSecretsFacade } = require('./extensionSecretsFacade');
 const { createExtensionRestoreFacade } = require('./extensionRestoreFacade');
 const { createExtensionIndexingFacade } = require('./extensionIndexingFacade');
+const { createExtensionApiTokenFacade } = require('./extensionApiTokenFacade');
+const { createExtensionOwnerNoticeFacade } = require('./extensionOwnerNoticeFacade');
 
 class ExtensionApiError extends Error {
   constructor(message, code = 'EXTENSION_API_ERROR') {
@@ -160,7 +162,7 @@ function createRestoreApi(restore, manifest) {
       );
     }
   }
-  return Object.freeze(Object.fromEntries([
+  const methods = [
     'getTenant',
     'findPopulatedCollections',
     'checkIdentity',
@@ -169,7 +171,11 @@ function createRestoreApi(restore, manifest) {
     'getMediaTarget',
     'putFile',
     'deleteFile'
-  ].map((method) => [method, restore[method].bind(restore)])));
+  ];
+  for (const method of ['inspectTenantBranding', 'restoreTenantBranding']) {
+    if (typeof restore[method] === 'function') methods.push(method);
+  }
+  return Object.freeze(Object.fromEntries(methods.map((method) => [method, restore[method].bind(restore)])));
 }
 
 function createExtensionApi(options) {
@@ -208,6 +214,15 @@ function createExtensionApi(options) {
   if (manifest.capabilities.includes('tenant.sources.index')) {
     extension.indexing = options.indexing || createExtensionIndexingFacade();
   }
+  if (manifest.capabilities.includes('tenant.api-tokens.issue')) {
+    extension.apiTokens = options.apiTokens || createExtensionApiTokenFacade();
+  }
+  if (manifest.capabilities.includes('tenant.owners.notify')) {
+    extension.ownerNotices = options.ownerNotices || createExtensionOwnerNoticeFacade();
+  }
+  // Only the API process serves sessions and what depends on them.
+  if (options.sessions) extension.sessions = options.sessions;
+  if (options.siteTokens) extension.siteTokens = options.siteTokens;
   if (secretsApi) {
     extension.secrets = secretsApi;
     extension.googleOAuth = Object.freeze(require('../services/googleOAuth'));

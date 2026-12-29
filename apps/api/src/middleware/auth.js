@@ -1,6 +1,7 @@
 const { User, Membership, Tenant, rbac, ApiToken } = require('@contexthub/common');
 const roleService = require('../services/roleService');
 const crypto = require('crypto');
+const { mediaTenantFields, canonicalizeMediaInput } = require('../services/mediaPresentation');
 const tenantContextStore = require('@contexthub/common/src/tenantContext');
 const { checkRequestLimit } = require('./requestLimitGuard');
 const tokenBlacklist = require('../services/tokenBlacklist');
@@ -10,6 +11,8 @@ const {
 } = require('../services/sessionSecurity');
 const { logSecurityEvent } = require('../services/auditService');
 const { isAccountBillingEnabled } = require('../lib/billingConfig');
+const { sendPublishPermissionRequired } = require('../lib/publishPermission');
+const { allowsUse, isLimitedToken, pluginPermissions } = require('../lib/tokenUses');
 
 const {
   getRoleLevel,
@@ -30,10 +33,14 @@ const API_TOKEN_AUTH_PREFIX = 'Bearer ctx_';
 const isApiTokenHeader = (authHeader) =>
   typeof authHeader === 'string' && authHeader.startsWith(API_TOKEN_AUTH_PREFIX);
 
+// A guard that has answered the request must return `reply`. Fastify then waits for
+// the response to finish and skips the remaining guards and the route handler.
+// Returning nothing lets them continue, because sending is asynchronous.
+
 const DELETED_TENANT_STATUSES = new Set(['deletion_pending', 'deleted']);
 
 async function ensureTenantAvailable(tenantId, request, reply, { apiToken = false } = {}) {
-  const tenant = await Tenant.findById(tenantId).select('status').lean();
+  const tenant = await Tenant.findById(tenantId).select(mediaTenantFields).lean();
   if (!tenant) {
     reply.code(404).send({ error: 'TenantNotFound', message: 'Tenant does not exist' });
     return false;
@@ -51,20 +58,24 @@ async function ensureTenantAvailable(tenantId, request, reply, { apiToken = fals
     return false;
   }
   request.tenant = tenant;
+  canonicalizeMediaInput(request, tenant);
   return true;
 }
 
-async function enforceBillingWriteAccess(request, reply) {
-  if (!isAccountBillingEnabled() || SAFE_METHODS.has(request.method)) return true;
-  if (String(request.url || '').startsWith('/api/billing/')) return true;
-  if (!request.tenantId) return true;
+async function isBillingWriteRestricted(tenantId) {
+  if (!isAccountBillingEnabled()) return false;
   const { BillingSubscription } = require('@contexthub/common');
-  const subscription = await BillingSubscription.findOne({
-    tenantId: request.tenantId,
+  return Boolean(await BillingSubscription.findOne({
+    tenantId,
     status: 'past_due',
     gracePeriodEndsAt: { $ne: null, $lte: new Date() },
-  }).select('_id');
-  if (!subscription) return true;
+  }).select('_id'));
+}
+
+async function enforceBillingWriteAccess(request, reply) {
+  if (SAFE_METHODS.has(request.method)) return true;
+  if (String(request.url || '').startsWith('/api/billing/')) return true;
+  if (!request.tenantId || !await isBillingWriteRestricted(request.tenantId)) return true;
   reply.code(402).send({
     error: 'BillingWriteRestricted',
     message: 'Payment is overdue. Read access remains available; update payment details in Billing to continue writes.',
@@ -191,10 +202,10 @@ async function authenticateApiToken(request, reply) {
     const effectiveScopes = resolveTokenScopes(apiToken.scopes || []);
     request.tokenScopes = effectiveScopes;
 
-    if (!await ensureTenantAvailable(request.tenantId, request, reply, { apiToken: true })) return;
+    if (!await ensureTenantAvailable(request.tenantId, request, reply, { apiToken: true })) return reply;
 
     if (await checkRequestLimit(request, reply)) {
-      return;
+      return reply;
     }
 
     // API token'ın role'ünü ve level'ını set et
@@ -202,12 +213,27 @@ async function authenticateApiToken(request, reply) {
     request.userRole = tokenRole;
     request.roleLevel = getRoleLevel(tokenRole);
 
+    const limited = isLimitedToken(apiToken);
+    if (!allowsUse(apiToken, request.routeOptions?.config?.tokenUse)) {
+      return reply.code(403).send({
+        error: 'InsufficientPermissions',
+        message: 'API token is not meant for this action'
+      });
+    }
+
+    // The route has agreed to the use of a limited token, so its method does not matter.
     const scopeSet = new Set(effectiveScopes);
-    if (!scopeAllowsMethod(request.method, scopeSet)) {
+    if (!limited && !scopeAllowsMethod(request.method, scopeSet)) {
       return reply.code(403).send({
         error: 'InsufficientPermissions',
         message: 'API token scope does not allow this action'
       });
+    }
+
+    request.draftsOnly = apiToken.canPublish === false;
+    if (request.draftsOnly && !limited && !SAFE_METHODS.has(request.method)
+      && !request.routeOptions?.config?.allowsDraftWrites) {
+      return sendPublishPermissionRequired(reply);
     }
 
     const roleDoc = await roleService.resolveRole({ tenantId: request.tenantId, roleKey: tokenRole });
@@ -218,7 +244,10 @@ async function authenticateApiToken(request, reply) {
       ...(Array.isArray(apiToken.permissions) ? apiToken.permissions : []),
     ]);
     const scopedPermissions = filterPermissionsByScopes(expandedPermissions, effectiveScopes);
-    const normalizedPermissions = expandPermissions(scopedPermissions);
+    const normalizedPermissions = expandPermissions([
+      ...scopedPermissions,
+      ...(limited ? pluginPermissions(apiToken.uses) : []),
+    ]);
     request.userPermissions = normalizedPermissions;
     request.userPermissionSet = new Set(normalizedPermissions);
 
@@ -227,7 +256,9 @@ async function authenticateApiToken(request, reply) {
     if (apiToken.createdBy) {
       const user = await User.findById(apiToken.createdBy).select('-password');
       if (user) {
-        if (!ensureActiveUser(user, reply)) return;
+        // How long the token works is its own setting. The creator's e-mail
+        // verification only concerns signing in.
+        if (!ensureEnabledAccount(user, reply)) return reply;
         request.user = user;
       }
     }
@@ -247,7 +278,7 @@ async function authenticateApiToken(request, reply) {
       userId: request.user?._id?.toString?.()
     });
 
-    if (!await enforceBillingWriteAccess(request, reply)) return;
+    if (!await enforceBillingWriteAccess(request, reply)) return reply;
 
     request.apiTokenUsageAuthorized = true;
     if (shouldAuditUsage) {
@@ -324,14 +355,20 @@ async function verifyJwtSession(request, reply) {
   return decoded;
 }
 
-function ensureActiveUser(user, reply) {
-  if (user.status !== 'active') {
-    reply.code(403).send({
-      error: 'AccountDisabled',
-      message: 'This account is inactive or suspended',
-    });
-    return false;
-  }
+const ACCOUNT_DISABLED = Object.freeze({
+  error: 'AccountDisabled',
+  message: 'This account is inactive or suspended',
+});
+
+function ensureEnabledAccount(user, reply) {
+  if (user.status === 'active') return true;
+  reply.code(403).send(ACCOUNT_DISABLED);
+  return false;
+}
+
+/** Why this account cannot use a session, or null. */
+function accountProblem(user) {
+  if (user.status !== 'active') return ACCOUNT_DISABLED;
 
   const reverificationDays = Number(process.env.EMAIL_REVERIFICATION_DAYS) || 90;
   const verificationReference = user.emailVerifiedAt || user.createdAt;
@@ -343,14 +380,20 @@ function ensureActiveUser(user, reply) {
   );
 
   if (!user.isEmailVerified || verificationExpired) {
-    reply.code(403).send({
+    return {
       error: 'EmailVerificationRequired',
       message: 'Email verification is required before continuing',
-    });
-    return false;
+    };
   }
 
-  return true;
+  return null;
+}
+
+function ensureActiveUser(user, reply) {
+  const problem = accountProblem(user);
+  if (!problem) return true;
+  reply.code(403).send(problem);
+  return false;
 }
 
 // Browser session authentication plus separate ctx_ API token support.
@@ -364,7 +407,9 @@ async function authenticate(request, reply) {
 
   try {
     const decoded = await verifyJwtSession(request, reply);
-    if (!decoded) return;
+    if (!decoded) return reply;
+    // Set before the checks below so rejected panel requests stay unmetered too.
+    request.authType = 'jwt';
 
     // Token'dan user bilgisini al
     const userId = decoded.sub;
@@ -397,7 +442,7 @@ async function authenticate(request, reply) {
     if (!user) {
       return reply.code(401).send({ error: 'User not found', message: 'User does not exist' });
     }
-    if (!ensureActiveUser(user, reply)) return;
+    if (!ensureActiveUser(user, reply)) return reply;
 
     const payloadTokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = user.tokenVersion ?? 0;
@@ -408,7 +453,7 @@ async function authenticate(request, reply) {
 
     const tenantId = request.tenantId;
 
-    if (!await ensureTenantAvailable(tenantId, request, reply)) return;
+    if (!await ensureTenantAvailable(tenantId, request, reply)) return reply;
 
     // User'ın bu tenant'taki membership'ini kontrol et
     const membership = await Membership.findOne({
@@ -424,11 +469,10 @@ async function authenticate(request, reply) {
       });
     }
 
-    if (!await enforceBillingWriteAccess(request, reply)) return;
+    if (!await enforceBillingWriteAccess(request, reply)) return reply;
 
-    if (await checkRequestLimit(request, reply)) {
-      return;
-    }
+    // Panel sessions are exempt from the monthly request quota (see apiLogger),
+    // so an exhausted tenant can still manage content and upgrade its plan.
 
     const { role: roleDoc, permissions } = await roleService.ensureRoleReference(membership, tenantId);
 
@@ -443,7 +487,6 @@ async function authenticate(request, reply) {
     request.roleLevel = roleLevel;
     request.userPermissions = permissions;
     request.userPermissionSet = new Set(expandPermissions(permissions));
-    request.authType = 'jwt';
     tenantContextStore.setContext({
       tenantId,
       userId: user._id?.toString?.()
@@ -456,9 +499,18 @@ async function authenticate(request, reply) {
 
 // JWT Authentication without tenant check - for listing all user's tenants
 async function authenticateWithoutTenant(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: true });
+}
+
+// A valid session can sign out even when the account cannot use other routes.
+async function authenticateSessionOnly(request, reply) {
+  return authenticateUserSession(request, reply, { requireActiveUser: false });
+}
+
+async function authenticateUserSession(request, reply, { requireActiveUser }) {
   try {
     const decoded = await verifyJwtSession(request, reply);
-    if (!decoded) return;
+    if (!decoded) return reply;
 
     // Token'dan user bilgisini al
     const userId = decoded.sub;
@@ -472,7 +524,7 @@ async function authenticateWithoutTenant(request, reply) {
     if (!user) {
       return reply.code(401).send({ error: 'User not found', message: 'User does not exist' });
     }
-    if (!ensureActiveUser(user, reply)) return;
+    if (requireActiveUser && !ensureActiveUser(user, reply)) return reply;
 
     const payloadTokenVersion = decoded.tokenVersion ?? 0;
     const currentTokenVersion = user.tokenVersion ?? 0;
@@ -581,10 +633,13 @@ const requireEditor = requireRole(['editor', 'admin', 'owner']);
 const requireAuthor = requireRole(['author', 'editor', 'admin', 'owner']);
 
 module.exports = {
+  accountProblem,
+  isBillingWriteRestricted,
   isApiTokenHeader,
   tenantContext,
   authenticate,
   authenticateWithoutTenant,
+  authenticateSessionOnly,
   requireRole,
   requireOwner,
   requireAdmin,

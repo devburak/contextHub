@@ -25,6 +25,7 @@ const activityLogSchema = new Schema({
       'user.logout',
       'user.register',
       'user.email.verified',
+      'user.email.change',
       'user.email.verification.resend',
       'user.email.verification.failed',
       'user.password.forgot',
@@ -51,6 +52,7 @@ const activityLogSchema = new Schema({
       'tenant.restore',
       'tenant.purge',
       'tenant.ownership.transfer',
+      'subscription.cancel',
       'membership.join',
       'membership.leave',
       'content.create',
@@ -60,6 +62,11 @@ const activityLogSchema = new Schema({
       'form.file.retention_delete',
       'form.file.promote',
       'form.responses.export',
+      'content.markdown.enable',
+      'content.markdown.disable',
+      'text_file.update',
+      'text_file.publish',
+      'text_file.unpublish',
       'other'
     ],
     index: true

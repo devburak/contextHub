@@ -323,6 +323,7 @@ class TenantService {
       newOwner = new User({
         email: newOwnerEmail,
         password: crypto.randomBytes(16).toString('hex'), // Geçici şifre
+        passwordSet: false,
         firstName: newOwnerEmail.split('@')[0],
         lastName: '',
         status: 'pending'

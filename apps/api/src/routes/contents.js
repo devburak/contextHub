@@ -5,6 +5,27 @@ const {
 } = require('../middleware/auth')
 const contentService = require('../services/contentService')
 const tenantSettingsService = require('../services/tenantSettingsService')
+const contentMarkdown = require('../services/contentMarkdown/queue')
+const { allowEdgeCache, skipPurgeForUnpublishedSave } = require('../lib/edgeCache')
+const { PUBLISHED_READ, assertPublished, readsPublishedOnly } = require('../lib/tokenUses')
+const { DRAFT_WRITE, PUBLISH_PERMISSION_REQUIRED, sendPublishPermissionRequired } = require('../lib/publishPermission')
+
+// Adds the address of the public Markdown file, so a front end can announce it.
+// Reading content must keep working even if this lookup fails.
+async function withMarkdownUrls(request, items) {
+  if (!items?.length) return items
+  try {
+    const urls = await contentMarkdown.getUrls(request.tenantId, items.map((item) => item._id))
+    return items.map((item) => (urls.has(String(item._id)) ? { ...item, markdownUrl: urls.get(String(item._id)) } : item))
+  } catch (error) {
+    request.log.warn({ err: error }, 'Markdown addresses could not be read')
+    return items
+  }
+}
+
+async function withMarkdownUrl(request, content) {
+  return content ? (await withMarkdownUrls(request, [content]))[0] : content
+}
 
 function parseCustomFieldFilters(query = {}) {
   const filters = {}
@@ -33,12 +54,13 @@ async function contentRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
 
   fastify.get('/contents', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
         type: 'object',
         properties: {
-          status: { type: 'string', description: 'Filter by content status (draft, published, scheduled, archived)' },
+          status: { type: 'string', description: 'Filter by content status (draft, published, scheduled, archived). Use published for anything shown to visitors: without it, drafts are included and the list is not cached.' },
           search: { type: 'string', description: 'Search in title and summary fields (partial match), plus exact match on slug' },
           category: { type: 'string', description: 'Filter by category ID (single)' },
           categories: { type: 'string', description: 'Filter by category IDs (comma-separated: id1,id2,id3)' },
@@ -55,7 +77,8 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const { status, search, category, categories, categoryName, tag, tagName, publishedFrom, publishedTo, page, limit, view } = request.query
+      const { search, category, categories, categoryName, tag, tagName, publishedFrom, publishedTo, page, limit, view } = request.query
+      const status = readsPublishedOnly(request) ? 'published' : request.query.status
       const result = await contentService.listContents({
         tenantId: request.tenantId,
         filters: {
@@ -73,11 +96,14 @@ async function contentRoutes(fastify) {
         pagination: { page, limit },
         view,
       })
+      result.items = await withMarkdownUrls(request, result.items)
       if (request.authType === 'api_token') {
         const publicResult = await contentService.filterPublicCustomFieldsInList({
           tenantId: request.tenantId,
           result
         })
+        // Any other filter can match drafts, whose saves do not refresh the cache.
+        if (status === 'published') allowEdgeCache(request, reply, result.items)
         return reply.send(publicResult)
       }
       return reply.send(result)
@@ -88,6 +114,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.post('/contents', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor],
     schema: {
       body: {
@@ -105,6 +132,7 @@ async function contentRoutes(fastify) {
           status: { type: 'string' },
           publishAt: { type: ['string', 'null'] },
           authorName: { type: 'string' },
+          markdownExcluded: { type: 'boolean', description: 'Keep this content out of the public Markdown files' },
         },
         required: ['title'],
       },
@@ -119,9 +147,12 @@ async function contentRoutes(fastify) {
         userId: request.user?._id?.toString(),
         payload: request.body,
         featureFlags,
+        draftsOnly: request.draftsOnly,
       })
+      skipPurgeForUnpublishedSave(request, [content.status])
       return reply.code(201).send({ content })
     } catch (error) {
+      if (error.code === PUBLISH_PERMISSION_REQUIRED) return sendPublishPermissionRequired(reply)
       if (error.code === contentService.CONTENT_SCHEDULING_DISABLED_CODE) {
         request.log.warn({ err: error }, 'Attempted to schedule content while feature disabled')
         return reply.code(403).send({ error: 'FeatureDisabled', message: error.message })
@@ -158,6 +189,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.get('/contents/slug/:slug', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -178,18 +210,19 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const content = await contentService.getContentBySlug({
+      const content = await withMarkdownUrl(request, await contentService.getContentBySlug({
         tenantId: request.tenantId,
         slug: request.params.slug,
-        status: request.query?.status,
+        status: readsPublishedOnly(request) ? 'published' : request.query?.status,
         publishedFrom: request.query?.publishedFrom,
         publishedTo: request.query?.publishedTo
-      })
+      }))
       if (request.authType === 'api_token') {
         const publicContent = await contentService.filterPublicCustomFields({
           tenantId: request.tenantId,
           content
         })
+        allowEdgeCache(request, reply, [content])
         return reply.send({ content: publicContent })
       }
       return reply.send({ content })
@@ -200,6 +233,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.get('/contents/:id', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -212,15 +246,16 @@ async function contentRoutes(fastify) {
     },
   }, async (request, reply) => {
     try {
-      const content = await contentService.getContent({
+      const content = await withMarkdownUrl(request, assertPublished(request, await contentService.getContent({
         tenantId: request.tenantId,
         contentId: request.params.id,
-      })
+      })))
       if (request.authType === 'api_token') {
         const publicContent = await contentService.filterPublicCustomFields({
           tenantId: request.tenantId,
           content
         })
+        allowEdgeCache(request, reply, [content])
         return reply.send({ content: publicContent })
       }
       return reply.send({ content })
@@ -231,6 +266,7 @@ async function contentRoutes(fastify) {
   })
 
   fastify.put('/contents/:id', {
+    config: DRAFT_WRITE,
     preHandler: [authenticate, requireEditor],
     schema: {
       params: {
@@ -255,6 +291,7 @@ async function contentRoutes(fastify) {
           status: { type: 'string' },
           publishAt: { type: ['string', 'null'] },
           authorName: { type: 'string' },
+          markdownExcluded: { type: 'boolean', description: 'Keep this content out of the public Markdown files' },
         },
       },
     },
@@ -269,9 +306,12 @@ async function contentRoutes(fastify) {
         userId: request.user?._id?.toString(),
         payload: request.body || {},
         featureFlags,
+        draftsOnly: request.draftsOnly,
+        onSaved: ({ previousStatus, status }) => skipPurgeForUnpublishedSave(request, [previousStatus, status]),
       })
       return reply.send({ content })
     } catch (error) {
+      if (error.code === PUBLISH_PERMISSION_REQUIRED) return sendPublishPermissionRequired(reply)
       if (error.code === contentService.CONTENT_SCHEDULING_DISABLED_CODE) {
         request.log.warn({ err: error }, 'Attempted to schedule content while feature disabled')
         return reply.code(403).send({ error: 'FeatureDisabled', message: error.message })
@@ -460,6 +500,7 @@ async function contentRoutes(fastify) {
         tenantId: request.tenantId,
         status
       })
+      allowEdgeCache(request, reply, [{ status }])
       return reply.send(result)
     } catch (error) {
       request.log.error({ err: error }, 'Failed to get archive statistics')

@@ -1,6 +1,6 @@
 {
   "name": "@contexthub/api",
-  "version": "0.1.58",
+  "version": "0.1.80",
   "private": true,
   "description": "Fastify back‑end service for contextHub",
   "main": "src/server.js",
@@ -28,6 +28,7 @@
     "cron:tenant-purge": "node src/scripts/purgeDeletedTenants.js",
     "cron:form-uploads": "node src/scripts/cleanupFormUploads.js",
     "db:migrate-tenant-provisioning": "node src/scripts/dropLegacySelfServiceTenantIndex.js",
+    "db:migrate-billing-permissions": "node src/scripts/splitBillingPermissions.js",
     "db:seed-plans": "node src/scripts/seedSubscriptionPlans.js",
     "db:seed-flags": "node src/scripts/seedFeatureFlags.js",
     "edge:sync-kv": "node src/scripts/syncEdgeGatewayKv.js"

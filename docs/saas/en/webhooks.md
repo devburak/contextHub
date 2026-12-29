@@ -22,6 +22,7 @@ Delivery is at-least-once. Processing the same event twice must be safe. Return 
 - Slug change: invalidate both previous and current slugs.
 - Collection update: invalidate the entry, collection listing, and dependent views.
 - Menu/placement update: invalidate the stable resource key.
+- `tenantSettings.updated`: when `changed` contains `branding` or `metadata`, invalidate the [brand profile](./brand-profile.md).
 
 Webhook secrets belong in a secret manager. Rotate them, redact them from logs, and never expose signature debugging information to an unauthenticated caller.
 

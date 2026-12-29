@@ -107,9 +107,9 @@ async function seedSubscriptionPlans(options = {}) {
 
     console.log(`\n✅ ${dryRun ? 'Dry run completed; no records changed.' : 'Successfully seeded subscription plans!'}`);
     console.log('\nPlans created:');
-    console.log('1. Free      - $0/month  - 1 user, invitations disabled, 500MB, 1K requests');
-    console.log('2. Pro       - $12/month per tenant - 5 users, 3GB, 50K requests');
-    console.log('3. Pro Max   - $45/month per tenant - unlimited users, 5GB, 150K requests');
+    console.log('1. Free      - $0/month  - 1 user, invitations disabled, 500MB, 10K requests');
+    console.log('2. Pro       - $12/month per tenant - 5 users, 5GB, 150K requests');
+    console.log('3. Pro Max   - $45/month per tenant - unlimited users, 50GB, 500K requests');
     console.log('4. Enterprise - $250+/month per tenant - contract pricing and custom limits');
 
     return {

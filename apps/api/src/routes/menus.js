@@ -1,5 +1,8 @@
 const menuService = require('../services/menuService');
-const { tenantContext, authenticate } = require('../middleware/auth');
+const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
+const { rbac } = require('@contexthub/common');
+
+const { MENUS_CREATE, MENUS_UPDATE, MENUS_DELETE } = rbac.PERMISSIONS;
 
 /**
  * Menu Routes - WordPress benzeri menu yönetimi
@@ -105,7 +108,7 @@ module.exports = async function(fastify) {
    * Create new menu
    */
   fastify.post('/menus', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_CREATE)]
   }, async (request, reply) => {
     try {
       const userId = request.user?.id;
@@ -131,7 +134,7 @@ module.exports = async function(fastify) {
    * Update menu
    */
   fastify.put('/menus/:id', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_UPDATE)]
   }, async (request, reply) => {
     try {
       const { id } = request.params;
@@ -162,7 +165,7 @@ module.exports = async function(fastify) {
    * Delete menu
    */
   fastify.delete('/menus/:id', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_DELETE)]
   }, async (request, reply) => {
     try {
       const { id } = request.params;
@@ -190,7 +193,7 @@ module.exports = async function(fastify) {
    * Duplicate menu
    */
   fastify.post('/menus/:id/duplicate', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_CREATE)]
   }, async (request, reply) => {
     try {
       const { id } = request.params;
@@ -219,7 +222,7 @@ module.exports = async function(fastify) {
    * Add menu item
    */
   fastify.post('/menus/:id/items', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_UPDATE)]
   }, async (request, reply) => {
     try {
       const { id } = request.params;
@@ -246,7 +249,7 @@ module.exports = async function(fastify) {
    * Update menu item
    */
   fastify.put('/menus/:id/items/:itemId', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_UPDATE)]
   }, async (request, reply) => {
     try {
       const { id, itemId } = request.params;
@@ -273,7 +276,7 @@ module.exports = async function(fastify) {
    * Delete menu item
    */
   fastify.delete('/menus/:id/items/:itemId', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission([MENUS_UPDATE, MENUS_DELETE], { mode: 'any' })]
   }, async (request, reply) => {
     try {
       const { id, itemId } = request.params;
@@ -295,7 +298,7 @@ module.exports = async function(fastify) {
    * Reorder menu items
    */
   fastify.post('/menus/:id/reorder', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_UPDATE)]
   }, async (request, reply) => {
     try {
       const { id } = request.params;
@@ -327,7 +330,7 @@ module.exports = async function(fastify) {
    * Move menu item
    */
   fastify.post('/menus/:id/items/:itemId/move', {
-    preHandler: [tenantContext, authenticate]
+    preHandler: [tenantContext, authenticate, requirePermission(MENUS_UPDATE)]
   }, async (request, reply) => {
     try {
       const { id, itemId } = request.params;

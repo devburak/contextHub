@@ -154,7 +154,10 @@ function serializeSubscription(subscription) {
     amountMinor: subscription.amountMinor,
     currentPeriodStart: subscription.currentPeriodStart,
     currentPeriodEnd: subscription.currentPeriodEnd,
-    cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+    cancelAtPeriodEnd: Boolean(subscription.cancelAtPeriodEnd),
+    cancellationPending: Boolean(subscription.cancellationRequestedAt) && !subscription.cancelAtPeriodEnd
+      && !['canceled', 'expired'].includes(subscription.status),
+    selfServiceCancel: subscription.provider !== 'manual' && Boolean(subscription.externalSubscriptionId),
     gracePeriodEndsAt: subscription.gracePeriodEndsAt,
     plan: subscription.planId ? { slug: subscription.planId.slug, name: subscription.planId.name } : null,
   };
@@ -304,7 +307,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
     : false;
   const reviewCheckoutFallback = selectedProvider === 'iyzico'
     && isIyzicoReviewCheckoutFallbackEnabled({ tenantId: tenant._id, userEmail: actorEmail });
-  const [subscription, invoices, catalogPlans, catalogPrices, alerts, limits, userCount, ownerCount, storageRows, requestCount] = await Promise.all([
+  const [subscription, invoices, catalogPlans, catalogPrices, alerts, limits, userCount, ownerCount, storageRows, requestCount, markdownBytes] = await Promise.all([
     BillingSubscription.findOne({ tenantId: tenant._id }).populate('planId planPriceId').lean(),
     BillingInvoice.find({ tenantId: tenant._id }).sort({ billedAt: -1, createdAt: -1 }).limit(24).lean(),
     SubscriptionPlan.find({ isActive: true, slug: { $ne: 'free' } }).sort({ sortOrder: 1, price: 1 }).lean(),
@@ -322,6 +325,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
       { $group: { _id: null, total: { $sum: '$total' } } },
     ]),
     apiUsageService.getMonthlyUsage(tenant._id).catch(() => 0),
+    require('../contentMarkdown/queue').getStorageBytes(tenant._id),
   ]);
 
   const metric = (usage, limit) => ({
@@ -330,7 +334,7 @@ async function getOverview(tenantId, { actorEmail = '', previewCountry = '', pre
     unlimited: limit === null || limit === -1,
     percentage: limit === null || limit === -1 || limit <= 0 ? 0 : Math.min(100, Math.round((usage / limit) * 100)),
   });
-  const storageBytes = storageRows[0]?.total || 0;
+  const storageBytes = (storageRows[0]?.total || 0) + markdownBytes;
   const monthlyRequests = requestCount || 0;
   const serializedInvoices = invoices.map(serializeInvoice);
   const usage = {
@@ -428,6 +432,12 @@ async function createCheckout(tenantId, priceReference, {
     }),
     BillingAccount.findOne({ accountId: account._id }).select('+taxId +taxIdEncrypted'),
   ]);
+  if (activeSubscription?.cancelAtPeriodEnd) {
+    const error = new Error('İptal ettiğiniz abonelik dönem sonuna kadar sürüyor. Dönem bitince yeniden paket alabilirsiniz.');
+    error.code = 'CancellationScheduled';
+    error.statusCode = 409;
+    throw error;
+  }
   if (activeSubscription) {
     const error = new Error('Use the customer portal to change an active subscription');
     error.code = 'PortalRequired';
@@ -800,6 +810,7 @@ async function completeIyzicoCheckout(checkoutToken) {
       throw unavailable;
     }
     const status = data.subscriptionStatus === 'ACTIVE' ? 'active' : 'pending';
+    const previous = await BillingSubscription.findOne({ tenantId: session.tenantId });
     const subscription = await BillingSubscription.findOneAndUpdate(
       { tenantId: session.tenantId },
       { $set: {
@@ -816,6 +827,20 @@ async function completeIyzicoCheckout(checkoutToken) {
         currentPeriodStart: epochDate(data.startDate) || new Date(),
         currentPeriodEnd: epochDate(data.endDate),
         lastProviderEventAt: null,
+        providerCheckedAt: null,
+        // One row per tenant is reused. Nothing from an earlier cancellation or
+        // upgrade may act on the agreement that was just paid.
+        previousExternalSubscriptionId: previous?.externalSubscriptionId
+          && previous.externalSubscriptionId !== data.referenceCode ? previous.externalSubscriptionId : null,
+        planChangeId: null,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        cancellationRequestId: null,
+        cancellationRequestedAt: null,
+        cancellationEffectiveFrom: null,
+        cancellationAttempts: 0,
+        cancellationLastError: '',
+        gracePeriodEndsAt: null,
       } },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );

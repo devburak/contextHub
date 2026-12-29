@@ -22,6 +22,11 @@ export async function createBillingPortal() {
   return response.data
 }
 
+export async function cancelSubscription() {
+  const response = await apiClient.post('/billing/subscription/cancel', { accepted: true })
+  return response.data
+}
+
 export async function createPlanChangeQuote(priceId) {
   const response = await apiClient.post('/billing/plan-changes/quote', { priceId })
   return response.data

@@ -31,7 +31,9 @@ curl --get "https://api.ctxhub.net/api/contents" \
   --data-urlencode "limit=20"
 ```
 
-Available filters include `search`, category or tag IDs/names, publication date range, pagination, and filterable custom fields.
+**Always send `status=published` when site visitors see the result.** Without it, a list or slug request with an API token also returns drafts, scheduled items, and archived items. Lists are also served from the ContextHub edge cache only with exactly `status=published`; any other list goes to the API server every time and is slower. Both use one request unit. Omit the status only for editorial tools that need drafts.
+
+Available filters include `search`, category or tag IDs/names, publication date range, pagination, and filterable custom fields. `search` ignores letter case, including the Turkish pairs İ/i and I/ı: `istanbul` also finds `İstanbul`, and `ışık` also finds `IŞIK`.
 
 The list response is `{ items, pagination }`. `pagination` contains `page`, `limit`, `total`, and `pages`. Items are sorted by `publishedAt` descending, then `_id` descending for equal timestamps.
 

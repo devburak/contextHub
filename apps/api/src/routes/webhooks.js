@@ -9,7 +9,7 @@ const slackOAuth = require('../services/webhookSlackOAuth');
 
 async function authenticate(request, reply) {
   await authenticateBase(request, reply);
-  if (reply.sent) return;
+  if (reply.sent) return reply;
   if (request.params?.tenantId && String(request.params.tenantId) !== String(request.tenantId)) {
     return reply.code(403).send({ error: 'Tenant mismatch' });
   }

@@ -889,7 +889,7 @@ async function getBySlug({ tenantId, slug, populateFields = false }) {
  * List forms with filters and pagination
  */
 async function list({ tenantId, filters = {}, pagination = {} }) {
-  const { status, search } = filters;
+  const { status, search, publicOnly } = filters;
   const { page = 1, limit = 20 } = pagination;
   
   const query = { tenantId };
@@ -897,6 +897,12 @@ async function list({ tenantId, filters = {}, pagination = {} }) {
   // Filter by status
   if (status) {
     query.status = status;
+  }
+
+  // Forms that anybody may fill in without signing in
+  if (publicOnly) {
+    query.visibility = { $ne: 'authenticated' };
+    query['settings.requireAuth'] = { $ne: true };
   }
   
   // Search in title (handle i18n)

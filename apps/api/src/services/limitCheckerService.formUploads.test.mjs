@@ -7,6 +7,7 @@ const FormUpload = require('@contexthub/common/src/models/FormUpload');
 const localRedisClient = require('../lib/localRedis');
 const limitCheckerService = require('./limitCheckerService');
 const entitlement = require('./formUploadEntitlement');
+const contentMarkdown = require('./contentMarkdown/queue');
 
 const tenantId = '64b000000000000000000001';
 
@@ -22,15 +23,16 @@ describe('storage quota with form uploads', () => {
     vi.spyOn(limitCheckerService, 'getTenantLimits').mockResolvedValue({ storageLimit: 1000 });
     vi.spyOn(limitCheckerService, 'getTenant').mockResolvedValue({ _id: tenantId });
     vi.spyOn(Media, 'aggregate').mockResolvedValue([{ totalSize: 600 }]);
+    vi.spyOn(contentMarkdown, 'getStorageBytes').mockResolvedValue(50);
   });
 
-  it('counts form files together with media', async () => {
+  it('counts form files, media and Markdown toward the same quota', async () => {
     const aggregate = vi.spyOn(FormUpload, 'aggregate').mockResolvedValue([{ totalSize: 300 }]);
 
-    await expect(limitCheckerService.checkStorageLimit(tenantId, 100))
-      .resolves.toMatchObject({ allowed: true, currentUsage: 900, remaining: 100 });
-    await expect(limitCheckerService.checkStorageLimit(tenantId, 101))
-      .resolves.toMatchObject({ allowed: false, currentUsage: 900 });
+    await expect(limitCheckerService.checkStorageLimit(tenantId, 50))
+      .resolves.toMatchObject({ allowed: true, currentUsage: 950, remaining: 50 });
+    await expect(limitCheckerService.checkStorageLimit(tenantId, 51))
+      .resolves.toMatchObject({ allowed: false, currentUsage: 950 });
 
     const match = aggregate.mock.calls[0][0][0].$match;
     expect(match.tenantId).toBe(tenantId);
@@ -41,8 +43,8 @@ describe('storage quota with form uploads', () => {
 
   it('works for tenants without any form files', async () => {
     vi.spyOn(FormUpload, 'aggregate').mockResolvedValue([]);
-    await expect(limitCheckerService.checkStorageLimit(tenantId, 400))
-      .resolves.toMatchObject({ allowed: true, currentUsage: 600 });
+    await expect(limitCheckerService.checkStorageLimit(tenantId, 350))
+      .resolves.toMatchObject({ allowed: true, currentUsage: 650 });
   });
 });
 

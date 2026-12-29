@@ -2,6 +2,8 @@ const { tenantContext, authenticate, requirePermission } = require('../middlewar
 const { PERMISSIONS } = require('@contexthub/common/src/rbac/permissions');
 const billingService = require('../services/billing/billingService');
 const planChangeService = require('../services/billing/planChangeService');
+const { cancelForCustomer } = require('../services/billing/billingCancellationService');
+const { ActivityLog } = require('@contexthub/common');
 
 function errorStatus(error) {
   if (error.code === 'AccountMigrationRequired') return 409;
@@ -176,6 +178,27 @@ async function billingRoutes(fastify) {
       return reply.send(await billingService.createPortalSession(request.tenantId));
     } catch (error) {
       request.log.error({ err: error }, 'Billing portal failed');
+      return reply.code(errorStatus(error)).send({ error: error.code || 'BillingError', message: error.message });
+    }
+  });
+
+  fastify.post('/billing/subscription/cancel', {
+    preHandler: [authenticate, requirePermission(PERMISSIONS.BILLING_MANAGE)],
+    schema: { body: { type: 'object', additionalProperties: false, required: ['accepted'], properties: { accepted: { type: 'boolean', const: true } } } },
+  }, async (request, reply) => {
+    try {
+      const result = await cancelForCustomer(request.tenantId);
+      await ActivityLog.create({
+        user: request.user._id,
+        tenant: request.tenantId,
+        action: 'subscription.cancel',
+        description: 'Subscription cancellation requested from billing',
+        metadata: { status: result.status, effectiveAt: result.effectiveAt, requestIp: request.ip },
+      }).catch((error) => request.log.error({ err: error }, 'Subscription cancellation could not be logged'));
+      reply.header('Cache-Control', 'private, no-store');
+      return reply.send(result);
+    } catch (error) {
+      request.log.error({ err: error }, 'Subscription cancellation failed');
       return reply.code(errorStatus(error)).send({ error: error.code || 'BillingError', message: error.message });
     }
   });

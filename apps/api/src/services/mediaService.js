@@ -1,4 +1,4 @@
-const { Media, Tenant } = require('@contexthub/common')
+const { Media, Tenant, Gallery } = require('@contexthub/common')
 const { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3')
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner')
 const sharp = require('sharp')
@@ -7,6 +7,23 @@ const path = require('path')
 const mongoose = require('mongoose')
 const limitCheckerService = require('./limitCheckerService')
 const quotaAlertService = require('./quotaAlertService')
+const contentMarkdown = require('./contentMarkdown/queue')
+const tenantSettingsService = require('./tenantSettingsService')
+
+// Markdown files show the alt text and address of featured and gallery images.
+async function mediaChanged(tenantId, mediaIds) {
+  const galleries = await Gallery.find({ tenantId, 'items.mediaId': { $in: mediaIds } }).select('linkedContentIds').lean()
+  await contentMarkdown.enqueueMatching({ tenantId, match: { $or: [
+    { featuredMediaId: { $in: mediaIds } },
+    { _id: { $in: galleries.flatMap((gallery) => gallery.linkedContentIds || []) } },
+  ] } })
+}
+
+function notifyMediaChanged(tenantId, mediaIds) {
+  mediaChanged(tenantId, mediaIds).catch((error) => console.error('[contentMarkdown] Could not queue a media change:', error.message))
+  tenantSettingsService.notifyBrandMediaChanged(tenantId, mediaIds)
+    .catch((error) => console.error('[brand] Could not report a media change:', error.message))
+}
 
 const MAX_UPLOAD_BYTES = Number(process.env.R2_UPLOAD_MAX_MB || 100) * 1024 * 1024
 const PUBLIC_DOMAIN = (process.env.R2_PUBLIC_DOMAIN || '').replace(/\/$/, '')
@@ -54,6 +71,8 @@ const DEFAULT_VARIANTS = [
   { name: 'thumbnail', width: 150, height: 150, fit: 'cover' },
   { name: 'medium', width: 300, height: 300, fit: 'inside' },
   { name: 'large', width: 768, height: 768, fit: 'inside' },
+  { name: 'wide', width: 1280, height: 1280, fit: 'inside', minSourceLongEdge: 768 },
+  { name: 'extra-wide', width: 1600, height: 1600, fit: 'inside', minSourceLongEdge: 1280 },
 ]
 
 const variantConfig = parseVariantConfig(process.env.R2_IMAGE_VARIANTS) || DEFAULT_VARIANTS
@@ -100,7 +119,9 @@ function parseVariantConfig(input) {
       const width = Number(widthRaw)
       const height = Number(heightRaw)
       if (!name || Number.isNaN(width) || Number.isNaN(height)) return null
-      return { name, width, height, fit: 'inside' }
+      const preset = DEFAULT_VARIANTS.find((variant) =>
+        variant.name === name && variant.width === width && variant.height === height)
+      return { ...preset, name, width, height, fit: 'inside' }
     })
     .filter(Boolean)
 
@@ -806,9 +827,11 @@ async function completeUpload({
       const metadata = await baseImage.metadata()
       width = metadata.width || null
       height = metadata.height || null
+      const sourceLongEdge = Math.max(width || 0, height || 0)
+      const baseName = path.parse(fileName).name
 
       for (const variant of variantConfig) {
-        const baseName = path.parse(fileName).name
+        if (variant.minSourceLongEdge && sourceLongEdge <= variant.minSourceLongEdge) continue
         const variantKey = `${tenant.slug}/${folder}/${baseName}__${variant.name}.webp`
         const resized = await sharp(buffer)
           .resize({
@@ -1219,6 +1242,7 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
     mimeType,
     tags = [],
     status = 'active',
+    publicOnly = false,
   } = filters
 
   const page = Math.max(Number(pagination.page || 1), 1)
@@ -1231,6 +1255,9 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
   }
   if (mimeType) {
     query.mimeType = new RegExp(`^${mimeType}`)
+  }
+  if (publicOnly) {
+    query.isPublic = { $ne: false }
   }
   if (Array.isArray(tags) && tags.length) {
     query.tags = { $all: tags.map((tag) => tag.toLowerCase()) }
@@ -1247,6 +1274,7 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
 
       query.$or = [
         { originalName: regex },
+        { altText: regex },
         { fileName: regex },
         { description: regex },
         { caption: regex },
@@ -1269,6 +1297,24 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
       limit,
       hasMore,
     },
+  }
+}
+
+/** The images that a website may show, without anything about where or by whom they are stored. */
+async function listPublicImages({ tenantId, search, pagination }) {
+  const { items, ...rest } = await listMedia({
+    tenantId,
+    filters: { search, mimeType: 'image/', publicOnly: true },
+    pagination,
+  })
+  return {
+    ...rest,
+    items: items.map(({ _id, url, thumbnailUrl, originalName, altText, width, height, mimeType, variants = [] }) => ({
+      _id, url, thumbnailUrl, originalName, altText, width, height, mimeType,
+      variants: variants.map((variant) => ({
+        name: variant.name, url: variant.url, width: variant.width, height: variant.height,
+      })),
+    })),
   }
 }
 
@@ -1329,6 +1375,7 @@ async function updateMediaMetadata({ tenantId, mediaId, payload = {}, userId }) 
     throw new Error('Media not found')
   }
 
+  if (updateSet.altText !== undefined) notifyMediaChanged(tenantId, [updated._id])
   return updated.toObject()
 }
 
@@ -1345,6 +1392,7 @@ async function deleteMedia({ tenantId, mediaId }) {
   const keysToRemove = [media.key, ...(media.variants || []).map((variant) => variant.key)]
   await deleteObjectsFromStorage(keysToRemove)
   await Media.deleteOne({ _id: media._id, tenantId })
+  notifyMediaChanged(tenantId, [media._id])
   await limitCheckerService.clearStorageUsageCache(tenantId)
 
   return { deleted: 1 }
@@ -1364,6 +1412,7 @@ async function bulkDeleteMedia({ tenantId, mediaIds = [] }) {
   const keys = mediaList.flatMap((item) => [item.key, ...(item.variants || []).map((variant) => variant.key)])
   await deleteObjectsFromStorage(keys)
   const result = await Media.deleteMany({ tenantId, _id: { $in: objectIds } })
+  notifyMediaChanged(tenantId, objectIds)
   await limitCheckerService.clearStorageUsageCache(tenantId)
 
   return { deleted: result.deletedCount || mediaList.length }
@@ -1485,13 +1534,46 @@ async function deleteTenantRestoreFile({ tenantId, key }) {
   return Object.freeze({ key: normalizedKey, deleted: true })
 }
 
+// Small text files the API itself generates. They sit next to the tenant's media
+// but have no Media row, so callers keep their own record of the key.
+async function putTenantTextFile({ tenantSlug, key, body, contentType, cacheControl }) {
+  ensureKeyMatchesTenant(key, tenantSlug)
+  await s3Client.send(new PutObjectCommand({
+    Bucket: BUCKET, Key: key, Body: body, ContentType: contentType, CacheControl: cacheControl,
+  }))
+}
+
+async function deleteTenantFiles({ tenantSlug, keys }) {
+  keys.forEach((key) => ensureKeyMatchesTenant(key, tenantSlug))
+  await deleteObjectsFromStorage(keys)
+}
+
+async function* listTenantFiles({ tenantSlug, folder }) {
+  const prefix = `${tenantSlug}/${folder}/`
+  let ContinuationToken
+  do {
+    const page = await s3Client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, ContinuationToken }))
+    for (const item of page.Contents || []) yield { key: item.Key, lastModified: item.LastModified }
+    ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+  } while (ContinuationToken)
+}
+
+function getPublicFileUrl(key) {
+  return `${PUBLIC_DOMAIN}/${key}`
+}
+
 module.exports = {
+  putTenantTextFile,
+  deleteTenantFiles,
+  listTenantFiles,
+  getPublicFileUrl,
   generatePresignedUpload,
   completeUpload,
   importBuffer,
   registerExistingMedia,
   createExternalMedia,
   listMedia,
+  listPublicImages,
   updateMediaMetadata,
   deleteMedia,
   bulkDeleteMedia,

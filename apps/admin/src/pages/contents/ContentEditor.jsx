@@ -11,6 +11,9 @@ import VersionHistoryPagination from './components/VersionHistoryPagination'
 import { tenantAPI } from '../../lib/tenantAPI.js'
 import { listCategories } from '../../lib/api/categories'
 import { searchTags, createTag } from '../../lib/api/tags'
+import { PERMISSIONS } from '../../constants/permissions.js'
+import { needsHtmlImport } from './utils/needsHtmlImport.js'
+import MarkdownPanel from './components/MarkdownPanel.jsx'
 import { listCustomFieldDefinitions } from '../../lib/api/customFieldDefinitions'
 import { formsApi } from '../../lib/api/forms'
 import { galleriesAPI } from '../../lib/galleriesAPI.js'
@@ -482,6 +485,7 @@ export default function ContentEditor() {
   const [tags, setTags] = useState([])
   const [selectedTagRecords, setSelectedTagRecords] = useState([])
   const [customFields, setCustomFields] = useState({})
+  const [markdownExcluded, setMarkdownExcluded] = useState(false)
   const [customJsonDraft, setCustomJsonDraft] = useState('{}')
   const [customJsonError, setCustomJsonError] = useState('')
   const [slugError, setSlugError] = useState('')
@@ -520,6 +524,10 @@ export default function ContentEditor() {
   const floatingSavePanelRef = useRef(null)
   const savePanelDragRef = useRef(null)
   const pendingHtmlSyncRef = useRef(null)
+  const htmlImportRef = useRef(null)
+  // Loading must not depend on `t`: a language change would reload the content over unsaved edits.
+  const translateRef = useRef(t)
+  translateRef.current = t
   const slugDebounceRef = useRef(null)
   const manualSlugDebounceRef = useRef(null)
   const skipNextOnChangeRef = useRef(false)
@@ -772,7 +780,27 @@ export default function ContentEditor() {
     setGalleryError('')
     setSlugError('')
     setSaveError('')
+    // An older version only replaces the text, not this publishing choice.
+    if (!markDirty) setMarkdownExcluded(Boolean(source.markdownExcluded))
     setDirty(Boolean(markDirty))
+
+    // Saving stays blocked until the import is done: the editor is still empty or
+    // outdated before that, and would overwrite the real text.
+    const importToken = needsHtmlImport(source) ? {} : null
+    htmlImportRef.current = importToken
+    if (!importToken) return
+    convertHtmlToLexicalContent(source.html).then(({ lexicalJSON, normalizedHtml }) => {
+      if (htmlImportRef.current !== importToken) return
+      htmlImportRef.current = null
+      skipNextOnChangeRef.current = true
+      setInitialEditorState(lexicalJSON)
+      setLatestEditorState(lexicalJSON)
+      setHtml(normalizedHtml)
+      setDirty(true)
+    }).catch((error) => {
+      console.error('HTML import failed', error)
+      if (htmlImportRef.current === importToken) setSaveError(translateRef.current('content.html_import_failed'))
+    })
   }, [normaliseIdList, skipNextOnChangeRef])
 
   const formatDateTime = (value) => {
@@ -1086,6 +1114,10 @@ export default function ContentEditor() {
   }, [customJsonDraft, t])
 
   const handleSave = useCallback(async ({ silent = false } = {}) => {
+    if (htmlImportRef.current) {
+      setSaveError(t('content.html_import_failed'))
+      return null
+    }
     const trimmedTitle = title.trim()
     const trimmedSlug = slug.trim()
 
@@ -1149,6 +1181,7 @@ export default function ContentEditor() {
       tags,
       featuredMediaId: featuredMediaId || null,
       customFields,
+      markdownExcluded,
     }
 
     try {
@@ -1167,7 +1200,7 @@ export default function ContentEditor() {
       console.error('Save failed', err)
       throw err
     }
-  }, [title, slug, status, summary, publishAt, latestEditorState, html, categories, tags, featuredMediaId, customFields, isNew, createMut, updateMut, id, renderMode, t, describeError])
+  }, [title, slug, status, summary, publishAt, latestEditorState, html, categories, tags, featuredMediaId, customFields, markdownExcluded, isNew, createMut, updateMut, id, renderMode, t, describeError])
 
   const onLexicalChange = useCallback((editorState, editor) => {
     editorState.read(() => {
@@ -1929,6 +1962,19 @@ export default function ContentEditor() {
               )}
             </div>
           </section>
+
+          <MarkdownPanel
+            className={cardClass}
+            tenantId={activeTenantId}
+            contentId={isNew ? null : id}
+            revision={contentData?.updatedAt}
+            excluded={markdownExcluded}
+            onExcludedChange={(value) => {
+              setMarkdownExcluded(value)
+              setDirty(true)
+            }}
+            canManageSettings={hasPermission(PERMISSIONS.TENANTS_MANAGE)}
+          />
 
           {availableExtensionPanels.map((panel) => (
             <div key={panel.id}>

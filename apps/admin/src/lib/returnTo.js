@@ -16,6 +16,20 @@ export function safeReturnTo(value, fallback = '') {
   }
 }
 
+/** The page that a sign-in or site selection page was asked to continue to. */
+export function requestedReturnTo({ search = '', state = null }) {
+  return safeReturnTo(state?.returnTo || new URLSearchParams(search).get('returnTo'))
+}
+
+const AUTH_PATHS = new Set(['/', '/login', '/auth/login', '/signup'])
+
+/** The page to come back to after signing in, from the page that asked for it. */
+export function returnToFromLocation({ pathname, search = '', state = null }) {
+  return AUTH_PATHS.has(pathname)
+    ? requestedReturnTo({ search, state })
+    : safeReturnTo(`${pathname}${search}`)
+}
+
 export function readCheckoutIntent(search = '') {
   const params = new URLSearchParams(search)
   const planSlug = SELF_SERVICE_PLANS.has(params.get('plan')) ? params.get('plan') : ''
@@ -32,6 +46,11 @@ export function checkoutReturnTo(planSlug, interval) {
 export function loginPathFor(returnTo) {
   const safePath = safeReturnTo(returnTo)
   return safePath ? `/login?returnTo=${encodeURIComponent(safePath)}` : '/login'
+}
+
+export function tenantSelectionPathFor(returnTo) {
+  const safePath = safeReturnTo(returnTo)
+  return safePath ? `/select-tenant?returnTo=${encodeURIComponent(safePath)}` : '/select-tenant'
 }
 
 export function signupPathFor(returnTo) {

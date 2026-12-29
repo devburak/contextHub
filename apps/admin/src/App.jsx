@@ -1,4 +1,4 @@
-import { Routes, Route, BrowserRouter, Navigate } from 'react-router-dom'
+import { Routes, Route, BrowserRouter, Navigate, useLocation } from 'react-router-dom'
 import { Suspense, useState, useMemo, useCallback, useEffect } from 'react'
 import Layout from './components/Layout.jsx'
 import Login from './pages/auth/Login.jsx'
@@ -15,6 +15,9 @@ import Roles from './pages/users/Roles.jsx'
 import TenantSelection from './pages/tenants/TenantSelection.jsx'
 import Tenants from './pages/tenants/Tenants.jsx'
 import CreateTenant from './pages/tenants/CreateTenant.jsx'
+import TenantMediaDomain from './pages/tenants/TenantMediaDomain.jsx'
+import TenantAiAccess from './pages/tenants/TenantAiAccess.jsx'
+import TenantBrand from './pages/tenants/TenantBrand.jsx'
 import TenantSettings from './pages/tenants/TenantSettings.jsx'
 import TenantWebhooks from './pages/tenants/TenantWebhooks.jsx'
 import AcceptTransfer from './pages/tenants/AcceptTransfer.jsx'
@@ -49,10 +52,20 @@ import {
   setActiveTenantId as setApiActiveTenantId,
   setCsrfToken,
 } from './lib/api.js'
+import { identityOf, getSessionIdentity, sameIdentity, setSessionIdentity } from './lib/sessionGuard.js'
+import SessionConflictDialog from './components/SessionConflictDialog.jsx'
 import { adminPluginPages } from './plugins/registry.jsx'
+import { loginPathFor, requestedReturnTo, returnToFromLocation, tenantSelectionPathFor } from './lib/returnTo.js'
+
+function RedirectKeepingPage({ pathFor, keep = true, from = returnToFromLocation }) {
+  const location = useLocation()
+  return <Navigate to={pathFor(keep ? from(location) : '')} replace />
+}
 
 function App() {
   const [user, setUser] = useState(null)
+  // After signing out, the next person starts on the dashboard.
+  const [signedOut, setSignedOut] = useState(false)
   const [memberships, setMembershipsState] = useState([])
   const [activeTenantId, setActiveTenantId] = useState(null)
   const [authReady, setAuthReady] = useState(false)
@@ -96,6 +109,7 @@ function App() {
     setPendingTenantSelection(false)
     setApiActiveTenantId(null)
     setCsrfToken(null)
+    setSessionIdentity(null)
   }, [])
 
   const applyAuthResult = useCallback((authResult) => {
@@ -118,10 +132,16 @@ function App() {
     if (csrfToken) {
       setCsrfToken(csrfToken)
     }
+    setSessionIdentity(identityOf(authResult))
   }, [updateMemberships])
 
   const refreshSession = useCallback(async () => {
     const { data } = await authAPI.session()
+    // Another tab may have moved the session. Applying it here would carry the
+    // open page, with what is written on it, over to a different tenant.
+    if (getSessionIdentity() && !sameIdentity(getSessionIdentity(), identityOf(data))) {
+      throw new Error('The session belongs to a different user or tenant')
+    }
     applyAuthResult(data)
     return data
   }, [applyAuthResult])
@@ -153,6 +173,7 @@ function App() {
 
   const login = useCallback((authResult) => {
     applyAuthResult(authResult)
+    setSignedOut(false)
     setAuthReady(true)
   }, [applyAuthResult])
 
@@ -162,6 +183,7 @@ function App() {
     } catch (error) {
       console.warn('Server logout failed:', error)
     } finally {
+      setSignedOut(true)
       clearAuthState()
     }
   }, [clearAuthState])
@@ -170,6 +192,7 @@ function App() {
     try {
       await authAPI.logoutAll()
     } finally {
+      setSignedOut(true)
       clearAuthState()
     }
   }, [clearAuthState])
@@ -205,6 +228,7 @@ function App() {
     if (options.activate) {
       setActiveTenantId(membership.tenantId)
       setApiActiveTenantId(membership.tenantId)
+      setSessionIdentity({ ...getSessionIdentity(), tenantId: String(membership.tenantId) })
       setPendingTenantSelection(false)
     }
   }, [memberships, updateMemberships])
@@ -357,7 +381,7 @@ function App() {
               <Route path="/select-tenant" element={<TenantSelection />} />
               <Route path="/varliklar/yeni" element={<CreateTenant />} />
               <Route path="/transfer-accept" element={<AcceptTransfer />} />
-              <Route path="*" element={<Navigate to="/select-tenant" replace />} />
+              <Route path="*" element={<RedirectKeepingPage pathFor={tenantSelectionPathFor} />} />
             </Routes>
           ) : !user ? (
             <Routes>
@@ -368,7 +392,7 @@ function App() {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/verify-email" element={<VerifyEmail />} />
               <Route path="/accept-invite" element={<AcceptInvite />} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<RedirectKeepingPage pathFor={loginPathFor} keep={!signedOut} />} />
           </Routes>
         ) : (
           <Routes>
@@ -399,6 +423,9 @@ function App() {
               <Route path="/kategoriler/*" element={<Navigate to="/categories" replace />} />
               <Route path="/varliklar" element={<Tenants />} />
               <Route path="/varliklar/yeni" element={<CreateTenant />} />
+              <Route path="/varliklar/marka" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantBrand /></PermissionRoute>} />
+              <Route path="/varliklar/medya" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantMediaDomain /></PermissionRoute>} />
+              <Route path="/varliklar/ai-erisimi" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantAiAccess /></PermissionRoute>} />
               <Route path="/varliklar/ayarlar" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantSettings /></PermissionRoute>} />
               <Route path="/varliklar/webhooks" element={<PermissionRoute permissions={PERMISSIONS.TENANTS_MANAGE}><TenantWebhooks /></PermissionRoute>} />
               <Route path="/transfer-accept" element={<AcceptTransfer />} />
@@ -423,9 +450,15 @@ function App() {
               ))}
             </Route>
             {/* Fallback catch-all when authenticated */}
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<RedirectKeepingPage pathFor={(returnTo) => returnTo || '/'} from={requestedReturnTo} />} />
           </Routes>
         )}
+          <SessionConflictDialog
+            user={user}
+            membership={activeMembership}
+            onReturn={selectTenant}
+            onSignIn={clearAuthState}
+          />
         </AuthContext.Provider>
       </ToastProvider>
     </BrowserRouter>

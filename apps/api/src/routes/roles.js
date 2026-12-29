@@ -1,5 +1,6 @@
 const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
 const roleService = require('../services/roleService');
+const { operatorOf } = require('../lib/permissionGrants');
 const { rbac } = require('@contexthub/common');
 
 const { PERMISSIONS } = rbac;
@@ -36,6 +37,24 @@ async function roleRoutes(fastify) {
                   isSystem: { type: 'boolean' }
                 }
               }
+            },
+            // Permissions of plugins that can be given to a role.
+            extensionPermissions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  plugin: { type: 'string' },
+                  label: { type: 'string' },
+                  permissions: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: { key: { type: 'string' }, label: { type: 'string' } }
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -44,7 +63,7 @@ async function roleRoutes(fastify) {
   }, async function(request, reply) {
     try {
       const roles = await roleService.listRoles(request.tenantId);
-      return reply.send({ roles });
+      return reply.send({ roles, extensionPermissions: roleService.listExtensionPermissionGroups() });
     } catch (error) {
       request.log.error({ err: error }, 'Failed to list roles');
       return reply.code(500).send({ error: 'Internal Server Error', message: error.message });
@@ -99,10 +118,14 @@ async function roleRoutes(fastify) {
       const role = await roleService.createRole(
         request.tenantId,
         request.body,
-        request.user?._id
+        request.user?._id,
+        operatorOf(request)
       );
       return reply.code(201).send({ role });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
       const status = error.message.includes('exists') ? 409 : 400;
       return reply.code(status).send({ error: 'RoleCreationFailed', message: error.message });
     }
@@ -137,10 +160,14 @@ async function roleRoutes(fastify) {
         request.params.id,
         request.tenantId,
         request.body,
-        request.user?._id
+        request.user?._id,
+        operatorOf(request)
       );
       return reply.send({ role });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
       const status = error.message === 'Role not found' ? 404 : 400;
       return reply.code(status).send({ error: 'RoleUpdateFailed', message: error.message });
     }

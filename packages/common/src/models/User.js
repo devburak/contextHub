@@ -8,6 +8,9 @@ const userSchema = new Schema({
   googleSubject: { type: String },
   googleLinkVersion: { type: Number, default: 0 },
   password: { type: String, required: true },
+  // Kullanıcı bir şifre belirledi mi? Google ile açılan hesapta rastgele şifre
+  // saklandığı için false olur. Alan yoksa (eski hesap) durum bilinmiyordur.
+  passwordSet: { type: Boolean },
   firstName: { type: String },
   lastName: { type: String },
   name: { type: String },
@@ -58,6 +61,8 @@ const userSchema = new Schema({
 userSchema.pre('save', async function(next) {
   // Hash password if it's modified
   if (this.isModified('password')) {
+    // Yeni kayıtta açıkça verilen false korunur; sonraki her yazma kullanıcının şifresidir.
+    if (!this.isNew || this.passwordSet === undefined) this.passwordSet = true;
     this.password = await bcrypt.hash(this.password, 12);
   }
   

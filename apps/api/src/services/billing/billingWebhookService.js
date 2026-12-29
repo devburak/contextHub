@@ -475,7 +475,7 @@ async function processIyzicoEvent(event) {
       subscription.status = 'active';
       subscription.gracePeriodEndsAt = null;
     }
-  } else {
+  } else if (!subscription.cancellationRequestedAt) {
     const graceDays = Math.max(1, Number(process.env.BILLING_GRACE_PERIOD_DAYS || 7));
     subscription.status = 'past_due';
     subscription.gracePeriodEndsAt ||= new Date(Date.now() + graceDays * 86400000);
@@ -497,6 +497,7 @@ async function processIyzicoEvent(event) {
     });
   }
   if (['deletion_pending', 'deleted'].includes(tenant.status)
+      && !subscription.cancelAtPeriodEnd
       && !['canceled', 'expired'].includes(subscription.status)) {
     await billingCancellationService.requestTenantCancellation(tenant._id, {
       effectiveFrom: 'immediately',

@@ -167,7 +167,8 @@ class LimitCheckerService {
           },
         ]);
         
-        currentUsage = mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0;
+        currentUsage = (mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0)
+          + await require('./contentMarkdown/queue').getStorageBytes(tenant._id);
 
         // Files submitted through forms live in the private bucket and count
         // toward the same quota. Pending uploads reserve their declared size

@@ -1,6 +1,10 @@
 const userService = require('../services/userService');
 const { PASSWORD_MIN_LENGTH } = require('../lib/passwordPolicy');
+const accountProofService = require('../services/accountProofService');
+const emailChangeService = require('../services/emailChangeService');
+const { setSessionCookie } = require('../services/sessionSecurity');
 const roleService = require('../services/roleService');
+const { operatorOf } = require('../lib/permissionGrants');
 const AuthService = require('../services/authService');
 const { 
   tenantContext, 
@@ -9,6 +13,7 @@ const {
   requirePermission
 } = require('../middleware/auth');
 const { rbac } = require('@contexthub/common');
+const { runUnscoped } = require('@contexthub/common/src/tenantContext');
 
 const { PERMISSIONS, ROLE_KEYS } = rbac;
 
@@ -149,7 +154,7 @@ async function userRoutes(fastify) {
       }
 
       const authService = new AuthService(fastify);
-      await authService.inviteUser(email, request.tenantId, normalizedRole, request.user?._id ?? null);
+      await authService.inviteUser(email, request.tenantId, normalizedRole, request.user?._id ?? null, operatorOf(request));
       return reply.code(202).send({ accepted: true, message: 'Invitation request accepted' });
     } catch (error) {
       return reply.code(error.statusCode || 400).send({
@@ -176,7 +181,8 @@ async function userRoutes(fastify) {
           email: { type: 'string', format: 'email' },
           firstName: { type: 'string', minLength: 1 },
           lastName: { type: 'string', minLength: 1 }
-        }
+        },
+        additionalProperties: false
       },
       querystring: {
         type: 'object',
@@ -216,6 +222,9 @@ async function userRoutes(fastify) {
     } catch (error) {
       if (error.code === 11000) {
         return reply.code(409).send({ error: 'Email already exists' });
+      }
+      if (error.code === 'EmailChangeVerificationRequired') {
+        return reply.code(400).send({ error: error.code, message: error.message });
       }
       return reply.code(500).send({ error: 'Internal server error', message: error.message });
     }
@@ -301,15 +310,11 @@ async function userRoutes(fastify) {
     }
   }, async function(request, reply) {
     try {
-      // Owner rolünü sadece mevcut owner verebilir
-      if (request.body.role === 'owner' && request.userRole !== 'owner') {
-        return reply.code(403).send({ error: 'Only owner can assign owner role' });
-      }
-
       const membership = await userService.updateUserRole(
         request.params.id, 
         request.tenantId, 
-        request.body.role
+        request.body.role,
+        operatorOf(request)
       );
 
       if (!membership) {
@@ -329,6 +334,15 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
+      if (error.code === 'OWNER_REQUIRED') {
+        return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
+      }
+      if (error.code === 'LAST_OWNER') {
+        return reply.code(400).send({ error: 'LastOwnerRestriction', message: error.message });
+      }
       const status = error.message === 'Role not found' ? 404 : 400;
       return reply.code(status).send({ error: 'RoleUpdateFailed', message: error.message });
     }
@@ -370,7 +384,7 @@ async function userRoutes(fastify) {
     }
   }, async function(request, reply) {
     try {
-      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId);
+      const membership = await userService.toggleUserStatus(request.params.id, request.tenantId, operatorOf(request));
 
       if (!membership) {
         return reply.code(404).send({ error: 'User membership not found' });
@@ -384,6 +398,12 @@ async function userRoutes(fastify) {
         }
       });
     } catch (error) {
+      if (error.code === 'PermissionGrantDenied') {
+        return reply.code(403).send({ error: error.code, message: error.message });
+      }
+      if (error.code === 'OWNER_REQUIRED') {
+        return reply.code(403).send({ error: 'PermissionDenied', message: error.message });
+      }
       if (error.code === 'LAST_OWNER') {
         return reply.code(400).send({ error: 'LastOwnerRestriction', message: error.message });
       }
@@ -481,7 +501,7 @@ async function userRoutes(fastify) {
       if (error.code === 11000) {
         return reply.code(409).send({ error: 'Email already exists' });
       }
-      return reply.code(400).send({ error: 'ProfileUpdateFailed', message: error.message });
+      return reply.code(400).send({ error: error.code || 'ProfileUpdateFailed', message: error.message });
     }
   });
 
@@ -531,18 +551,134 @@ async function userRoutes(fastify) {
     }
   });
 
+  // GET /users/me/verification-methods - Yıkıcı işlemler için kullanılabilir kimlik kanıtları
+  fastify.get('/users/me/verification-methods', {
+    preHandler: [authenticateWithoutTenant],
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await accountProofService.options(request.user._id));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+      });
+    }
+  });
+
+  // POST /users/me/verification-code - Şifresi olmayan Google hesabına tek kullanımlık kod gönder
+  fastify.post('/users/me/verification-code', {
+    config: { rateLimit: { max: 5, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action'],
+        properties: {
+          action: { type: 'string', enum: [...accountProofService.ACTIONS] },
+          tenantId: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+        },
+      },
+    },
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await accountProofService.sendCode(request.user._id, request.body));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+    }
+  });
+
+  // POST /users/me/email-change - Kimliği doğrula ve yeni adrese kod gönder
+  fastify.post('/users/me/email-change', {
+    config: { rateLimit: { max: 5, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['newEmail'],
+        anyOf: accountProofService.proofBodyAnyOf,
+        properties: {
+          ...accountProofService.proofBodyProperties,
+          newEmail: { type: 'string', format: 'email', maxLength: 254 },
+        },
+      },
+    },
+  }, async function(request, reply) {
+    try {
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(await emailChangeService.requestChange(request.user._id, request.body));
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+        retryAfterSeconds: error.retryAfterSeconds,
+      });
+    }
+  });
+
+  // POST /users/me/email-change/confirm - Yeni adresteki kodla değişikliği tamamla
+  fastify.post('/users/me/email-change/confirm', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
+    preHandler: [authenticateWithoutTenant],
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['newEmail', 'challengeToken', 'code'],
+        properties: {
+          newEmail: { type: 'string', format: 'email', maxLength: 254 },
+          challengeToken: accountProofService.proofBodyProperties.challengeToken,
+          code: accountProofService.proofBodyProperties.code,
+        },
+      },
+    },
+  }, async function(request, reply) {
+    let user;
+    try {
+      reply.header('Cache-Control', 'no-store');
+      user = await emailChangeService.confirmChange(request.user._id, request.body, request);
+    } catch (error) {
+      return reply.code(error.statusCode || 500).send({
+        error: error.code || 'InternalServerError',
+        message: error.message,
+      });
+    }
+    // Değişiklik tüm oturumları kapatır; bu cihazdaki oturum yenilenir.
+    try {
+      const payload = request.authPayload || {};
+      const session = await new AuthService(fastify).completeLogin(user, payload.tenantId || null, request, {
+        mfaVerified: true, primaryAuth: payload.primaryAuth, authAt: payload.authAt, mfaAt: payload.mfaAt,
+      });
+      setSessionCookie(reply, session.token);
+      return reply.send({ email: user.email, signedOut: false });
+    } catch (error) {
+      request.log.error({ err: error }, 'Session renewal after e-mail change failed');
+      return reply.send({ email: user.email, signedOut: true });
+    }
+  });
+
   // DELETE /users/me - Kişisel verileri anonimleştir ve tüm üyelikleri sonlandır.
   fastify.delete('/users/me', {
+    config: { rateLimit: { max: 10, timeWindow: 60 * 1000 } },
     preHandler: [authenticateWithoutTenant], // Tenant kontrolü yapma, tüm hesabı sil
     schema: {
       body: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          currentPassword: { type: 'string', minLength: 1 },
+          ...accountProofService.proofBodyProperties,
           confirmation: { type: 'string', minLength: 3 },
+          acknowledgeRestoreLoss: { type: 'boolean' },
         },
-        required: ['currentPassword', 'confirmation'],
+        required: ['confirmation'],
+        anyOf: accountProofService.proofBodyAnyOf,
       },
       response: {
         200: {
@@ -567,7 +703,8 @@ async function userRoutes(fastify) {
     } catch (error) {
       return reply.code(error.statusCode || 400).send({
         error: error.code || 'AccountDeletionFailed',
-        message: error.message
+        message: error.message,
+        details: error.details
       });
     }
   });
@@ -611,7 +748,8 @@ async function userRoutes(fastify) {
         email,
         request.tenantId,
         normalizedRole,
-        request.user._id
+        request.user._id,
+        operatorOf(request)
       );
 
       // Hesabın sistemde bulunup bulunmadığını veya üyelik durumunu açıklama.
@@ -648,7 +786,8 @@ async function userRoutes(fastify) {
       await authService.resendInvitation(
         request.params.id,
         request.tenantId,
-        request.user?._id ?? null
+        request.user?._id ?? null,
+        operatorOf(request)
       );
 
       return reply.code(202).send({ accepted: true, message: 'Invitation request accepted' });
@@ -682,11 +821,13 @@ async function userRoutes(fastify) {
       const membershipId = request.params.id;
       const { password } = request.body;
       
-      await userService.leaveMembership(
+      // The tenant list offers this for every membership of the user, not only the
+      // open tenant. The service checks that the membership belongs to the user.
+      await runUnscoped(() => userService.leaveMembership(
         request.user._id,
         membershipId,
         password
-      );
+      ));
 
       return reply.send({ 
         message: 'Successfully left the membership' 

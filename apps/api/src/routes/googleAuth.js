@@ -38,7 +38,7 @@ module.exports = async function googleAuth(app) {
   app.get('/auth/google/start', { config:{rateLimit:{max:10,timeWindow:60000}} }, async (request,reply) => {
     try {
       const mode=request.query.mode==='link'?'link':'signin';
-      if(mode==='link') { await authenticateWithoutTenant(request,reply); if(reply.sent)return; }
+      if(mode==='link') { await authenticateWithoutTenant(request,reply); if(reply.sent)return reply; }
       const url=await google.begin({request,reply,prefix:PREFIX,scope:'openid email profile',
         data:{mode,userId:mode==='link'?String(request.user._id):null,tokenVersion:request.user?.tokenVersion,
           googleLinkVersion:request.user?.googleLinkVersion ?? 0,jti:request.authPayload?.jti}});
@@ -67,7 +67,7 @@ module.exports = async function googleAuth(app) {
       }
       if(!user) {
         if(await User.exists({email:claims.email.toLowerCase()})) throw new Error('GOOGLE_LINK_REQUIRED');
-        user=await User.create({email:claims.email,password:crypto.randomBytes(48).toString('base64url'),
+        user=await User.create({email:claims.email,password:crypto.randomBytes(48).toString('base64url'),passwordSet:false,
           googleSubject:claims.sub,firstName:claims.given_name||'',lastName:claims.family_name||'',
           isEmailVerified:true,emailVerifiedAt:new Date()});
       }

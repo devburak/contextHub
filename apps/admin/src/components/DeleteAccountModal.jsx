@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Dialog, Transition } from '@headlessui/react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { ExclamationTriangleIcon, XMarkIcon } from '@heroicons/react/24/outline'
+import IdentityProof from './IdentityProof.jsx'
 
 export default function DeleteAccountModal({
   isOpen,
@@ -10,18 +12,24 @@ export default function DeleteAccountModal({
   isDeleting,
   ownedTenants = [],
   accountTransfers = [],
+  restorableTenants = [],
+  error = '',
   confirmationValue = ''
 }) {
   const { t } = useTranslation()
   const hasOwnedTenants = ownedTenants.length > 0
-  const [currentPassword, setCurrentPassword] = useState('')
+  const [proof, setProof] = useState(null)
+  const [acknowledged, setAcknowledged] = useState(false)
   const [confirmation, setConfirmation] = useState('')
-  const canConfirm = Boolean(currentPassword)
+  const losesRestore = restorableTenants.length > 0
+  const canConfirm = Boolean(proof)
+    && (!losesRestore || acknowledged)
     && confirmation.trim().toLowerCase() === confirmationValue.trim().toLowerCase()
 
   useEffect(() => {
     if (!isOpen) {
-      setCurrentPassword('')
+      setProof(null)
+      setAcknowledged(false)
       setConfirmation('')
     }
   }, [isOpen])
@@ -94,6 +102,9 @@ export default function DeleteAccountModal({
                                       </li>
                                     ))}
                                   </ul>
+                                  <Link to="/varliklar" onClick={onClose} className="mt-3 inline-block font-semibold underline">
+                                    {t('profile.delete_go_to_tenants')}
+                                  </Link>
                                 </div>
                               </div>
                             </div>
@@ -135,17 +146,27 @@ export default function DeleteAccountModal({
                             </div>
                           )}
 
+                          {losesRestore && (
+                            <div className="rounded-md border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200">
+                              <p>{t('profile.delete_restore_loss_body')}</p>
+                              <ul className="mt-2 list-inside list-disc font-medium">
+                                {restorableTenants.map((tenant) => (
+                                  <li key={tenant.tenantId}>
+                                    {tenant.purgeAfter
+                                      ? t('profile.delete_restore_loss_item', { name: tenant.name, date: new Date(tenant.purgeAfter).toLocaleDateString() })
+                                      : tenant.name}
+                                  </li>
+                                ))}
+                              </ul>
+                              <label className="mt-3 flex items-start gap-2">
+                                <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} className="mt-0.5 rounded border-gray-300" />
+                                <span>{t('profile.delete_restore_loss_ack')}</span>
+                              </label>
+                            </div>
+                          )}
+
                           <div className="space-y-3">
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-                              {t('profile.current_password')}
-                              <input
-                                type="password"
-                                autoComplete="current-password"
-                                value={currentPassword}
-                                onChange={(event) => setCurrentPassword(event.target.value)}
-                                className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700"
-                              />
-                            </label>
+                            <IdentityProof action="account-delete" onChange={setProof} />
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
                               {t('profile.delete_confirmation_label', { value: confirmationValue })}
                               <input
@@ -155,6 +176,7 @@ export default function DeleteAccountModal({
                                 className="mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700"
                               />
                             </label>
+                            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
                           </div>
                         </>
                       )}
@@ -176,7 +198,11 @@ export default function DeleteAccountModal({
                       <button
                         type="button"
                         className="inline-flex w-full justify-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed sm:w-auto"
-                        onClick={() => onConfirm({ currentPassword, confirmation })}
+                        onClick={() => onConfirm({
+                          ...proof,
+                          confirmation,
+                          ...(losesRestore ? { acknowledgeRestoreLoss: true } : {})
+                        })}
                         disabled={isDeleting || !canConfirm}
                       >
                         {isDeleting ? (

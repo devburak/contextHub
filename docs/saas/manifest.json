@@ -8,8 +8,8 @@
     "en": "Build secure, cache-aware applications with the managed ContextHub service at ctxhub.net.",
     "tr": "ctxhub.net üzerindeki yönetilen ContextHub servisiyle güvenli ve cache uyumlu uygulamalar geliştirin."
   },
-  "version": "2026.11.16.1",
-  "updatedAt": "2026-11-16",
+  "version": "2026.12.27.2",
+  "updatedAt": "2026-12-26",
   "defaultSlug": "overview",
   "defaultLocale": "en",
   "aiLocale": "en",
@@ -240,6 +240,16 @@
       "tags": ["media", "images", "variants", "upload"]
     },
     {
+      "slug": "brand-profile",
+      "files": { "en": "en/brand-profile.md", "tr": "tr/brand-profile.md" },
+      "title": { "en": "Brand profile", "tr": "Marka profili" },
+      "description": { "en": "Keep one brand per tenant and read its name, images, colors, and organization details from the API.", "tr": "Tenant başına tek marka tutun; ad, görsel, renk ve kurum bilgisini API'den okuyun." },
+      "category": { "en": "Content model", "tr": "İçerik modeli" },
+      "audience": { "en": ["frontend", "backend", "editor"], "tr": ["frontend", "backend", "editör"] },
+      "order": 63,
+      "tags": ["brand", "logo", "colors", "organization", "tone of voice"]
+    },
+    {
       "slug": "galleries",
       "files": { "en": "en/galleries.md", "tr": "tr/galleries.md" },
       "title": { "en": "Galleries", "tr": "Galeriler" },
@@ -438,6 +448,16 @@
       "audience": { "en": ["product", "platform"], "tr": ["ürün", "platform"] },
       "order": 125,
       "tags": ["saas", "commercial", "plugins", "support"]
+    },
+    {
+      "slug": "connect-ai-assistants",
+      "files": { "en": "en/connect-ai-assistants.md", "tr": "tr/connect-ai-assistants.md" },
+      "title": { "en": "Connect an assistant to your site", "tr": "Asistanı sitenize bağlayın" },
+      "description": { "en": "Connect Claude, ChatGPT, or another MCP assistant, choose what it may do, and end the connection.", "tr": "Claude, ChatGPT veya başka bir MCP asistanını bağlayın, ne yapabileceğini seçin ve bağlantıyı kesin." },
+      "category": { "en": "AI integration", "tr": "AI entegrasyonu" },
+      "audience": { "en": ["owner", "product", "ai"], "tr": ["owner", "ürün", "ai"] },
+      "order": 128,
+      "tags": ["mcp", "claude", "chatgpt", "assistant", "oauth", "connector"]
     },
     {
       "slug": "ai-mcp",

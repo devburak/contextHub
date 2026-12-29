@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import permissions from './permissions.js';
 
-const { filterPermissionsByScopes } = permissions;
+const { expandPermissions, filterPermissionsByScopes } = permissions;
+
+describe('permission expansion', () => {
+  it('does not turn viewing billing into managing it', () => {
+    expect(expandPermissions(['billing:view'])).toEqual(['billing:view']);
+    expect(expandPermissions(['billing:manage']).sort()).toEqual(['billing:manage', 'billing:view']);
+  });
+
+  it('still treats every part of another area as managing it', () => {
+    expect(expandPermissions(['menus:view', 'menus:create', 'menus:update', 'menus:delete'])).toContain('menus:manage');
+  });
+});
 
 describe('API token permission scope filtering', () => {
   it('allows dotted extension read permissions with a read scope', () => {

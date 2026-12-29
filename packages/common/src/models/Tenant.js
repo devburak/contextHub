@@ -15,6 +15,7 @@ const tenantSchema = new Schema({
   requestedPlanSlug: { type: String, default: null },
   deletedAt: { type: Date, default: null, index: true },
   deletedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  statusBeforeDeletion: { type: String, default: null },
   deletionReason: { type: String, default: '', trim: true, maxlength: 1000 },
   deletionRequestId: { type: String, default: null, trim: true },
   purgeAfter: { type: Date, default: null, index: true },
@@ -27,6 +28,9 @@ const tenantSchema = new Schema({
   // === SUBSCRIPTION INFO ===
   
   // Current subscription plan reference
+  mediaHostname: { type: String, select: false },
+  mediaDomain: { type: Schema.Types.Mixed, select: false },
+
   currentPlan: {
     type: Schema.Types.ObjectId,
     ref: 'SubscriptionPlan',
@@ -132,7 +136,7 @@ tenantSchema.methods.getLimit = async function(limitType) {
     userLimit: 1,
     ownerLimit: 1,
     storageLimit: 500 * 1024 * 1024, // 500 MB
-    monthlyRequestLimit: 1000,
+    monthlyRequestLimit: 10000,
   };
   
   return Object.prototype.hasOwnProperty.call(defaultLimits, limitType)

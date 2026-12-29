@@ -309,7 +309,7 @@ class LocalRedisClient extends EventEmitter {
     }
   }
 
-  async incrementUsageCounter(tenantId, periodKey, ttl = DEFAULT_USAGE_KEY_TTL_SECONDS, tokenId = null) {
+  async incrementUsageCounter(tenantId, periodKey, ttl = DEFAULT_USAGE_KEY_TTL_SECONDS, tokenId = null, units = 1) {
     if (!this.isEnabled()) {
       return null;
     }
@@ -318,7 +318,7 @@ class LocalRedisClient extends EventEmitter {
       const key = this.getUsageCounterKey(tenantId, periodKey);
       const now = String(Date.now());
       const transaction = this.client.multi()
-        .hIncrBy(key, 'count', 1)
+        .hIncrBy(key, 'count', units)
         .hSet(key, {
           periodKey,
           updatedAt: now,

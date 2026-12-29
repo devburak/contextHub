@@ -2,11 +2,16 @@ const { Role, Membership, rbac } = require('@contexthub/common');
 
 const { DEFAULT_ROLES, ROLE_KEYS, getRoleLevel } = rbac;
 const { PERMISSIONS } = rbac;
+const { assertCanGrant } = require('../lib/permissionGrants');
 
 class RoleService {
   constructor() {
     this.validPermissions = new Set(Object.values(PERMISSIONS));
     this.extensionPermissions = new Map();
+    this.extensionPermissionGroups = [];
+    this.extensionRoles = [];
+    // System role key -> permissions that plugins add to it.
+    this.extensionGrants = new Map();
   }
 
   registerExtensionPermissions(pluginName, permissions = []) {
@@ -50,6 +55,46 @@ class RoleService {
     ));
   }
 
+  /** Roles that a plugin adds, and what it adds to the system roles. Its permissions must be registered first. */
+  registerExtensionRoles({ name, permissionGroup, roles, rolePermissions }) {
+    if (permissionGroup) this.extensionPermissionGroups.push({ plugin: name, ...permissionGroup });
+    for (const role of roles) {
+      if (this.systemRoleDefinitions().some(({ key }) => key === role.key)) {
+        throw new Error(`Extension role collision: ${role.key} (${name})`);
+      }
+      const base = DEFAULT_ROLES.find(({ key }) => key === role.baseRole);
+      this.extensionRoles.push({
+        key: role.key,
+        name: role.name,
+        description: role.description,
+        level: base.level,
+        permissions: [...base.permissions, ...role.permissions],
+      });
+    }
+    for (const [key, permissions] of Object.entries(rolePermissions)) {
+      this.extensionGrants.set(key, [...(this.extensionGrants.get(key) || []), ...permissions]);
+    }
+  }
+
+  listExtensionPermissionGroups() {
+    return this.extensionPermissionGroups;
+  }
+
+  systemRoleDefinitions() {
+    return [...DEFAULT_ROLES, ...this.extensionRoles];
+  }
+
+  /** Permissions of a role, with those that plugins add to a system role. */
+  permissionsOf(role) {
+    const own = Array.isArray(role?.permissions) ? role.permissions : [];
+    if (!role || role.tenantId) return own;
+    return Array.from(new Set([...own, ...(this.extensionGrants.get(role.key) || [])]));
+  }
+
+  permissionsOfMembership(membership, role) {
+    return Array.from(new Set([...membership.getEffectivePermissions(role), ...this.permissionsOf(role)]));
+  }
+
   normalizeKey(input) {
     if (!input) return '';
     return String(input)
@@ -65,7 +110,7 @@ class RoleService {
       return;
     }
 
-    for (const roleDef of DEFAULT_ROLES) {
+    for (const roleDef of this.systemRoleDefinitions()) {
       try {
         await Role.findOneAndUpdate(
           { tenantId: null, key: roleDef.key },
@@ -141,7 +186,7 @@ class RoleService {
       return systemRole;
     }
 
-    const defaultRole = DEFAULT_ROLES.find((role) => role.key === normalizedKey);
+    const defaultRole = this.systemRoleDefinitions().find((role) => role.key === normalizedKey);
     if (defaultRole && Role?.db && Role.db.readyState === 1) {
       try {
         return await Role.findOneAndUpdate(
@@ -175,7 +220,7 @@ class RoleService {
     return Array.from(unique);
   }
 
-  async createRole(tenantId, payload, operatorId) {
+  async createRole(tenantId, payload, operatorId, operator) {
     if (!tenantId) {
       throw new Error('Tenant ID is required to create custom roles');
     }
@@ -203,7 +248,7 @@ class RoleService {
       throw new Error('A role with this key already exists for the tenant');
     }
 
-    if (Object.values(ROLE_KEYS).includes(key)) {
+    if (this.systemRoleDefinitions().some((role) => role.key === key)) {
       throw new Error('Cannot override a system role key');
     }
 
@@ -227,8 +272,10 @@ class RoleService {
     const permissions = this.validatePermissions(
       Array.isArray(providedPermissions) && providedPermissions.length
         ? providedPermissions
-        : baseRole?.permissions ?? []
+        : this.permissionsOf(baseRole)
     );
+
+    assertCanGrant(operator, { permissions, level });
 
     const role = new Role({
       tenantId,
@@ -248,7 +295,7 @@ class RoleService {
     return this.formatRole(role);
   }
 
-  async updateRole(roleId, tenantId, updates = {}, operatorId) {
+  async updateRole(roleId, tenantId, updates = {}, operatorId, operator) {
     if (!roleId) {
       throw new Error('Role ID is required');
     }
@@ -292,6 +339,11 @@ class RoleService {
     if (Object.keys(next).length === 0) {
       return this.formatRole(role);
     }
+
+    assertCanGrant(operator, {
+      permissions: next.permissions ?? role.permissions,
+      level: next.level ?? role.level,
+    }, role);
 
     next.updatedBy = operatorId || null;
 
@@ -348,7 +400,7 @@ class RoleService {
         membership.role = role.key;
         await membership.save();
       }
-      return { role, permissions: membership.getEffectivePermissions(role) };
+      return { role, permissions: this.permissionsOfMembership(membership, role) };
     }));
   }
 
@@ -357,38 +409,24 @@ class RoleService {
       return { role: null, permissions: [] };
     }
 
-    let roleDoc = await this.resolveRole({
+    const roleDoc = await this.resolveRole({
       tenantId,
       roleId: membership.roleId,
       roleKey: membership.role
     });
-    let hasChanges = false;
 
+    // A role that no longer exists grants nothing until a new one is assigned.
     if (!roleDoc) {
-      roleDoc = await this.resolveRole({ tenantId, roleKey: ROLE_KEYS.OWNER })
-        || await this.resolveRole({ tenantId: null, roleKey: ROLE_KEYS.OWNER })
-        || await this.resolveRole({ tenantId, roleKey: ROLE_KEYS.ADMIN })
-        || await this.resolveRole({ tenantId: null, roleKey: ROLE_KEYS.ADMIN })
-        || roleDoc;
-
-      if (roleDoc) {
-        membership.role = roleDoc.key;
-        membership.roleId = roleDoc._id;
-        hasChanges = true;
-      }
+      return { role: null, permissions: [] };
     }
 
-    if (roleDoc && (!membership.roleId || String(membership.roleId) !== String(roleDoc._id))) {
+    if (!membership.roleId || String(membership.roleId) !== String(roleDoc._id)) {
       membership.roleId = roleDoc._id;
       membership.role = roleDoc.key;
-      hasChanges = true;
-    }
-
-    if (hasChanges) {
       await membership.save();
     }
 
-    const permissions = membership.getEffectivePermissions(roleDoc);
+    const permissions = this.permissionsOfMembership(membership, roleDoc);
 
     return { role: roleDoc, permissions };
   }
@@ -404,7 +442,7 @@ class RoleService {
       name: roleDoc.name,
       description: roleDoc.description,
       level: roleDoc.level,
-      permissions: Array.isArray(roleDoc.permissions) ? roleDoc.permissions : [],
+      permissions: this.permissionsOf(roleDoc),
       tenantId: roleDoc.tenantId ? roleDoc.tenantId.toString() : null,
       isDefault: Boolean(roleDoc.isDefault),
       isSystem: Boolean(roleDoc.isSystem)

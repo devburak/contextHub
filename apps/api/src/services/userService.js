@@ -7,10 +7,13 @@ const {
   rbac,
   mongoose,
   ActivityLog,
+  AuthMfaChallenge,
 } = require('@contexthub/common');
 const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
+const accountProofService = require('./accountProofService');
 const roleService = require('./roleService');
+const { assertCanGrant } = require('../lib/permissionGrants');
 const { mailService } = require('./mailService');
 const { hostedOperationsNotificationService } = require('./hostedOperationsNotificationService');
 
@@ -19,6 +22,38 @@ const { hostedOperationsNotificationService } = require('./hostedOperationsNotif
 const SUPPORTED_UI_LANGUAGES = ['tr', 'en'];
 
 const { ROLE_KEYS } = rbac;
+const SOFT_DELETED_TENANT_STATUSES = new Set(['deletion_pending', 'deleted']);
+
+// Eski istemciler profili adresle birlikte gönderir; aynı adres sorun değildir.
+// Değişiklik yalnızca emailChangeService üzerinden, doğrulanarak yapılır.
+function assertSameEmail(user, email) {
+  if (String(email || '').trim().toLowerCase() === user.email) return;
+  const error = new Error('E-posta adresi yalnızca doğrulanarak değiştirilebilir');
+  error.code = 'EmailChangeVerificationRequired';
+  error.statusCode = 400;
+  throw error;
+}
+
+// Only an owner may grant the owner role or change the membership of an owner.
+function assertOwnerOperator(operator) {
+  if (operator?.role === ROLE_KEYS.OWNER) return;
+  const error = new Error('Only an owner can assign the owner role or change another owner');
+  error.code = 'OWNER_REQUIRED';
+  throw error;
+}
+
+async function assertOtherActiveOwner(userId, tenantId) {
+  const otherOwnerExists = await Membership.exists({
+    tenantId,
+    role: ROLE_KEYS.OWNER,
+    status: 'active',
+    userId: { $ne: userId }
+  });
+  if (otherOwnerExists) return;
+  const error = new Error('The last active owner cannot be changed');
+  error.code = 'LAST_OWNER';
+  throw error;
+}
 
 class UserService {
   async getUserById(userId, tenantId) {
@@ -157,18 +192,17 @@ class UserService {
       throw error;
     }
 
-    // Şifre güncelleniyorsa hash'le
-    if (updates.password) {
-      updates.password = await bcrypt.hash(updates.password, 10);
+    // Yalnızca profil alanları; istek gövdesi olduğu gibi yazılırsa platformRole
+    // gibi yetki alanları da değiştirilebilir.
+    const $set = { updatedAt: new Date() };
+    for (const field of ['firstName', 'lastName']) {
+      if (typeof updates[field] === 'string') $set[field] = updates[field].trim();
     }
-
-    const updatePayload = {
-      $set: { ...updates, updatedAt: new Date() }
-    };
-
-    if (updates.password) {
-      updatePayload.$inc = { tokenVersion: 1 };
+    if (Object.prototype.hasOwnProperty.call(updates, 'email')) {
+      const current = await User.findById(userId);
+      if (current) assertSameEmail(current, updates.email);
     }
+    const updatePayload = { $set };
 
     const user = await User.findOneAndUpdate(
       { _id: userId, tenantId },
@@ -249,7 +283,8 @@ class UserService {
       return null;
     }
 
-    const allowedFields = ['firstName', 'lastName', 'email'];
+    const allowedFields = ['firstName', 'lastName'];
+    if (Object.prototype.hasOwnProperty.call(updates, 'email')) assertSameEmail(user, updates.email);
     let hasChanges = false;
 
     // Dil tercihi ayrı ele alınıyor: serbest metin değil, kapalı bir kümedir.
@@ -287,28 +322,43 @@ class UserService {
     return user.toObject({ versionKey: false });
   }
 
-  async updateUserRole(userId, tenantId, roleKey) {
+  async updateUserRole(userId, tenantId, roleKey, operator) {
     const resolvedRole = await roleService.resolveRole({ tenantId, roleKey });
 
     if (!resolvedRole) {
       throw new Error('Role not found');
     }
 
-    const membership = await Membership.findOneAndUpdate(
-      { userId, tenantId },
-      {
-        role: resolvedRole.key,
-        roleId: resolvedRole._id,
-        permissions: [],
-        updatedAt: new Date()
-      },
-      { new: true }
-    );
+    const membership = await Membership.findOne({ userId, tenantId });
+    if (!membership) {
+      return null;
+    }
+
+    if (String(membership.roleId) !== String(resolvedRole._id)) {
+      assertCanGrant(operator, {
+        permissions: roleService.permissionsOf(resolvedRole),
+        level: resolvedRole.level,
+      });
+    }
+
+    const isOwner = membership.role === ROLE_KEYS.OWNER;
+    const becomesOwner = resolvedRole.key === ROLE_KEYS.OWNER;
+    if (isOwner || becomesOwner) {
+      assertOwnerOperator(operator);
+    }
+    if (isOwner && !becomesOwner && membership.status === 'active') {
+      await assertOtherActiveOwner(userId, tenantId);
+    }
+
+    membership.role = resolvedRole.key;
+    membership.roleId = resolvedRole._id;
+    membership.permissions = [];
+    await membership.save();
 
     return membership;
   }
 
-  async toggleUserStatus(userId, tenantId) {
+  async toggleUserStatus(userId, tenantId, operator) {
     const membership = await Membership.findOne({ userId, tenantId });
 
     if (!membership) {
@@ -317,19 +367,16 @@ class UserService {
 
     const nextStatus = membership.status === 'active' ? 'inactive' : 'active';
 
-    if (membership.role === ROLE_KEYS.OWNER && nextStatus !== 'active') {
-      const otherOwnerExists = await Membership.exists({
-        tenantId,
-        role: membership.role,
-        status: 'active',
-        userId: { $ne: userId }
-      });
-
-      if (!otherOwnerExists) {
-        const error = new Error('Son sahibi pasifleştiremezsiniz.');
-        error.code = 'LAST_OWNER';
-        throw error;
+    if (membership.role === ROLE_KEYS.OWNER) {
+      assertOwnerOperator(operator);
+      if (nextStatus !== 'active') {
+        await assertOtherActiveOwner(userId, tenantId);
       }
+    }
+
+    if (nextStatus === 'active') {
+      const { role, permissions } = await roleService.ensureRoleReference(membership, tenantId);
+      assertCanGrant(operator, { permissions, level: role?.level });
     }
 
     membership.status = nextStatus;
@@ -499,15 +546,22 @@ class UserService {
     const memberships = await Membership.find({
       userId,
       status: { $in: ['active', 'inactive', 'pending'] },
-    }).populate('tenantId', 'name slug status accountId');
+    }).populate('tenantId', 'name slug status accountId purgeAfter purgedAt');
 
-    const activeOwnerships = memberships.filter((membership) =>
+    const ownerships = memberships.filter((membership) =>
       membership.role === ROLE_KEYS.OWNER
       && membership.status === 'active'
-      && membership.tenantId?.status === 'active'
+      && membership.tenantId
+    );
+    const now = new Date();
+    // Askıya alınmış, pasif ve ödemesi bekleyen varlıklar da sahipsiz kalmamalı.
+    // Silinmiş varlık engel değildir, ama tek sahibi giderse geri alınamaz.
+    const relevantOwnerships = ownerships.filter(({ tenantId: tenant }) =>
+      !SOFT_DELETED_TENANT_STATUSES.has(tenant.status)
+      || (!tenant.purgedAt && (!tenant.purgeAfter || tenant.purgeAfter > now))
     );
 
-    const ownershipDetails = await Promise.all(activeOwnerships.map(async (membership) => {
+    const ownershipDetails = await Promise.all(relevantOwnerships.map(async (membership) => {
       const tenant = membership.tenantId;
       const ownerCount = await Membership.countDocuments({
         tenantId: tenant._id,
@@ -539,6 +593,8 @@ class UserService {
         tenantId: tenant._id.toString(),
         name: tenant.name,
         slug: tenant.slug,
+        status: tenant.status,
+        purgeAfter: tenant.purgeAfter || null,
         ownerCount,
         blocking: ownerCount <= 1,
         transferTarget: transferTarget && transferTarget.status === 'active'
@@ -551,7 +607,12 @@ class UserService {
       };
     }));
 
-    const blockingTenants = ownershipDetails.filter((item) => item.blocking || !item.transferTarget);
+    const withoutSuccessor = ownershipDetails.filter((item) => item.blocking || !item.transferTarget);
+    const blockingTenants = withoutSuccessor
+      .filter((item) => !SOFT_DELETED_TENANT_STATUSES.has(item.status));
+    const restorableTenants = withoutSuccessor
+      .filter((item) => SOFT_DELETED_TENANT_STATUSES.has(item.status))
+      .map(({ tenantId, name, slug, purgeAfter }) => ({ tenantId, name, slug, purgeAfter }));
     const accountTransfers = ownershipDetails
       .filter((item) => !item.blocking && item.transferTarget)
       .map((item) => ({
@@ -565,25 +626,24 @@ class UserService {
       canDelete: blockingTenants.length === 0,
       confirmation: user.email,
       blockingTenants,
+      restorableTenants,
       accountTransfers,
       membershipsToRevoke: memberships.length,
     };
   }
 
-  async deleteOwnAccount(userId, { currentPassword, confirmation } = {}, request = null) {
-    const user = await User.findById(userId);
+  async deleteOwnAccount(userId, payload = {}, request = null) {
+    const { confirmation, acknowledgeRestoreLoss } = payload;
+    // MFA sırları select:false; temizlenebilmeleri için açıkça yüklenir.
+    const user = await User.findById(userId)
+      .select('+mfa.totpSecret +mfa.totpLastStep +mfa.recoveryCodeHashes');
     if (!user) {
       const error = new Error('Kullanıcı bulunamadı');
       error.code = 'UserNotFound';
       error.statusCode = 404;
       throw error;
     }
-    if (!currentPassword || !await bcrypt.compare(currentPassword, user.password)) {
-      const error = new Error('Şifre hatalı');
-      error.code = 'InvalidPassword';
-      error.statusCode = 401;
-      throw error;
-    }
+    const proof = await accountProofService.verify(user, payload, { action: 'account-delete' });
     if (String(confirmation || '').trim().toLowerCase() !== user.email.toLowerCase()) {
       const error = new Error('Hesap silme onayı e-posta adresinizle eşleşmiyor');
       error.code = 'AccountDeletionConfirmationMismatch';
@@ -601,6 +661,16 @@ class UserService {
       error.details = { blockingTenants: preflight.blockingTenants };
       throw error;
     }
+    if (preflight.restorableTenants?.length && acknowledgeRestoreLoss !== true) {
+      const error = new Error(
+        `Hesabınız silinirse şu silinmiş varlıklar geri alınamaz: ${preflight.restorableTenants.map((item) => item.name).join(', ')}`
+      );
+      error.code = 'RestoreLossNotAcknowledged';
+      error.statusCode = 409;
+      error.details = { restorableTenants: preflight.restorableTenants };
+      throw error;
+    }
+    await proof.consume();
 
     const now = new Date();
     const deletionRequestId = crypto.randomUUID();
@@ -612,8 +682,10 @@ class UserService {
         { _id: tenant.accountId, ownerUserId: userId },
         { $set: { ownerUserId: transfer.targetUserId } }
       );
+      // Yalnızca silinen kullanıcının adresi değişir; başka sahibin veya muhasebenin
+      // adresine dokunulmaz.
       await BillingAccount.updateOne(
-        { accountId: tenant.accountId },
+        { accountId: tenant.accountId, billingEmail: user.email.toLowerCase() },
         { $set: { billingEmail: transfer.targetEmail } }
       );
     }
@@ -668,6 +740,16 @@ class UserService {
     user.deletionRequestId = deletionRequestId;
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     user.platformRole = 'none';
+    // Google bağı kalırsa aynı Google hesabıyla yeniden kayıt olunamaz.
+    user.googleSubject = undefined;
+    user.set({
+      'mfa.methods': [],
+      'mfa.totpSecret': undefined,
+      'mfa.totpLastStep': undefined,
+      'mfa.recoveryCodeHashes': undefined,
+      'mfa.enrolledAt': undefined,
+      'mfa.reminderAfter': undefined,
+    });
     user.isEmailVerified = false;
     user.emailVerifiedAt = null;
     user.emailVerificationToken = null;
@@ -679,12 +761,20 @@ class UserService {
     user.deletedAt = now;
     await user.save();
 
+    try {
+      await AuthMfaChallenge.collection.deleteMany({ userId: user._id });
+    } catch (error) {
+      // Kayıtlar tokenVersion ile zaten geçersiz ve TTL ile silinir.
+      console.error('[UserService] Challenge cleanup failed:', error.message);
+    }
+
     await ActivityLog.create({
       user: user._id,
       action: 'user.delete',
       description: 'User account anonymized and memberships revoked',
       metadata: {
         deletionRequestId,
+        proofMethod: proof.method,
         membershipsRevoked: preflight.membershipsToRevoke,
         billingOwnershipTransfers: preflight.accountTransfers.length,
         ipAddress: request?.ip || null,

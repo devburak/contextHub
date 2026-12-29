@@ -130,5 +130,11 @@ const config = {
 
 export default defineConfig(({ mode }) => {
   validateProductionApiUrl(mode)
+  if (mode === 'development') {
+    const { CTXHUB_DEV_API_PROXY_TARGET } = loadEnv(mode, process.cwd(), '')
+    if (CTXHUB_DEV_API_PROXY_TARGET) {
+      config.server.proxy['/api'].target = CTXHUB_DEV_API_PROXY_TARGET
+    }
+  }
   return config
 })

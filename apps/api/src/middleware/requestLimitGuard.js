@@ -167,6 +167,11 @@ async function checkRequestLimit(request, reply) {
   const lang = resolveLanguage(request);
 
   request.requestLimitExceeded = true;
+  request.log?.warn?.({
+    event: 'RequestLimitExceeded',
+    tenantId: String(tenantId),
+    periodKey: flag.periodKey ?? null,
+  }, 'Tenant request quota exceeded');
 
   reply.code(429).send({
     error: 'RequestLimitExceeded',
@@ -181,7 +186,13 @@ async function checkRequestLimit(request, reply) {
   return true;
 }
 
+// checkRequestLimit as a route hook: a rejected request must not reach the handler.
+async function requestLimitHook(request, reply) {
+  if (await module.exports.checkRequestLimit(request, reply)) return reply;
+}
+
 module.exports = {
+  requestLimitHook,
   buildQuotaSnapshot,
   checkRequestLimit,
   setQuotaHeaders,

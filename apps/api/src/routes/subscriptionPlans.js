@@ -452,7 +452,8 @@ async function subscriptionPlanRoutes(fastify) {
       // Files submitted through forms count toward the same quota.
       const FormUpload = require('@contexthub/common/src/models/FormUpload');
       const formUploadStorage = await FormUpload.sumActiveStorage(tenant._id);
-      const storageUsed = mediaStorage + formUploadStorage;
+      const markdownStorage = await require('../services/contentMarkdown/queue').getStorageBytes(tenant._id);
+      const storageUsed = mediaStorage + formUploadStorage + markdownStorage;
 
       // Get monthly requests from MongoDB + pending 4-hour deltas
       let monthlyRequests = 0;
@@ -469,7 +470,7 @@ async function subscriptionPlanRoutes(fastify) {
         owners: buildUsageMetric(ownerCount, limits.ownerLimit),
         storage: {
           ...buildUsageMetric(storageUsed, limits.storageLimit),
-          breakdown: { media: mediaStorage, formUploads: formUploadStorage },
+          breakdown: { media: mediaStorage, formUploads: formUploadStorage, markdown: markdownStorage },
         },
         requests: buildUsageMetric(monthlyRequests, limits.monthlyRequestLimit),
       };

@@ -27,6 +27,9 @@ describe('PublicPricingPlans', () => {
     expect(container.textContent).toContain('₺499')
     expect(container.textContent).toContain('₺1.499')
     expect(container.textContent).toContain('KDV dahildir')
+    expect(container.textContent).toContain('edge önbelleğinden sunulan standart API yanıtı bir istek birimi kullanır')
+    expect(container.querySelector('#istek-birimi-nedir a[href="/docs/caching"]')?.textContent)
+      .toBe('Katmanlı önbellekleme rehberi')
     expect(container.querySelector('a[href*="%2Ffaturalandirma%3Fplan%3Dpro%26interval%3Dmonth"]'))
       .not.toBeNull()
 
@@ -47,6 +50,9 @@ describe('PublicPricingPlans', () => {
 
     expect(container.textContent).toContain('$12')
     expect(container.textContent).toContain('$45')
+    expect(container.textContent).toContain('edge cache uses one request unit')
+    expect(container.querySelector('#what-is-a-request-unit a[href="/docs/caching"]')?.textContent)
+      .toBe('Layered caching guide')
     const hrefs = Array.from(container.querySelectorAll('a')).map((anchor) => anchor.getAttribute('href'))
     expect(hrefs).toContain('/faturalandirma?plan=pro&interval=month')
   })

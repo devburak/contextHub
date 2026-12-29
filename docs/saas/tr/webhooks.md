@@ -22,6 +22,7 @@ Delivery at-least-once'dır. Aynı event'i iki kez işlemek güvenli olmalıdır
 - Slug değişikliği: eski ve yeni slug'ı temizleyin.
 - Collection update: entry, collection listesi ve bağımlı görünümleri temizleyin.
 - Menu/placement update: kararlı resource key'ini temizleyin.
+- `tenantSettings.updated`: `changed` içinde `branding` veya `metadata` varsa [marka profilini](./brand-profile.md) temizleyin.
 
 Webhook secret'ları secret manager'da bulunmalıdır. Rotate edin, loglardan çıkarın ve signature debug bilgisini unauthenticated kullanıcıya açmayın.
 

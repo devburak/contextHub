@@ -23,6 +23,7 @@ const { bootstrapExtensions } = require('./lib/pluginHost');
 const { extractTrustedClientIp } = require('./services/clientIp');
 const RedisRateLimitStore = require('./services/redisRateLimitStore');
 const { createErrorLocalizationHook } = require('./middleware/localizeErrors');
+const { purgeAfterContentChange } = require('./lib/edgeCache');
 
 // Load environment variables from a local .env file when present.  Production deployments should use secrets management instead.
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
@@ -88,6 +89,8 @@ function resolveJwtSecret() {
 const jwtPlugin = fp(async function (app) {
   const secret = resolveJwtSecret();
   app.register(jwt, { secret });
+  // Keys for other purposes, so that nothing signed with them passes as a session.
+  app.decorate('deriveKey', (purpose) => crypto.createHmac('sha256', secret).update(purpose).digest());
   // Keep legacy route registrations working while delegating to the same
   // cookie-aware authentication middleware used by the rest of the API.
   app.decorate('authenticate', async function (request, reply) {
@@ -143,6 +146,7 @@ async function buildServer(options = {}) {
   // Hata gövdelerindeki `message` alanını istekte çözülen dile göre katalogdan doldurur.
   // Route'lar değişmez; `error` kodu sözleşmenin kalıcı parçası olarak kalır.
   app.addHook('onSend', createErrorLocalizationHook());
+  app.addHook('onSend', require('./services/mediaPresentation').presentMediaUrls);
 
   await app.register(rateLimit, {
     global: true,
@@ -311,19 +315,22 @@ async function buildServer(options = {}) {
     done();
   });
 
-  // Initialize async context per request for tenant scoping
+  // Initialize async context per request for tenant scoping. Every request gets its
+  // own store, which the authentication hooks fill later.
   app.addHook('onRequest', (request, reply, done) => {
-    tenantContext.run({}, done);
+    tenantContext.run({ route: `${request.method} ${request.routeOptions?.url || 'unknown'}` }, done);
   });
 
   // Register API usage logger after tenant resolution
   app.addHook('onResponse', apiLogger);
+  app.addHook('onResponse', purgeAfterContentChange);
 
   // Register routes with /api prefix
   await app.register(require('./routes/auth'), { prefix: '/api' });
   await app.register(require('./routes/users'), { prefix: '/api' });
   await app.register(require('./routes/tenants'), { prefix: '/api' });
   await app.register(require('./routes/tenantInfo'), { prefix: '/api' });
+  await app.register(require('./routes/mediaDomains'), { prefix: '/api' });
   await app.register(require('./routes/tenantSettings'), { prefix: '/api' });
   await app.register(require('./routes/activities'), { prefix: '/api' });
   await app.register(require('./routes/media'), { prefix: '/api' });
@@ -331,6 +338,8 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/tags'), { prefix: '/api' });
   await app.register(require('./routes/customFieldDefinitions'), { prefix: '/api' });
   await app.register(require('./routes/contents'), { prefix: '/api' });
+  await app.register(require('./routes/contentMarkdown'), { prefix: '/api' });
+  await app.register(require('./routes/tenantTextFiles'), { prefix: '/api' });
   await app.register(require('./routes/forms'), { prefix: '/api' });
   await app.register(require('./routes/featureFlags'), { prefix: '/api' });
   await app.register(require('./routes/galleries'), { prefix: '/api' });
@@ -344,6 +353,7 @@ async function buildServer(options = {}) {
   await app.register(require('./routes/publicFormUploads'), { prefix: '/api' });
   await app.register(require('./routes/dashboard'), { prefix: '/api' });
   await app.register(require('./routes/apiUsageSync'), { prefix: '/api' });
+  await app.register(require('./routes/edgeUsage'), { prefix: '/api' });
   await app.register(require('./routes/subscriptionPlans'), { prefix: '/api' });
   await app.register(require('./routes/billing'), { prefix: '/api' });
   await app.register(require('./routes/billingWebhooks'), { prefix: '/api' });
@@ -515,6 +525,9 @@ async function start() {
     webhookScheduler.start();
     app.addHook('onClose', async () => webhookScheduler.stop());
   }
+  const contentMarkdownQueue = require('./services/contentMarkdown/queue');
+  contentMarkdownQueue.start();
+  app.addHook('onClose', async () => contentMarkdownQueue.stop());
   const port = process.env.PORT || 3000;
   const host = process.env.HOST || '0.0.0.0';
   try {

@@ -1,10 +1,13 @@
 const galleryService = require('../services/galleryService');
 const { tenantContext, authenticate, requireEditor } = require('../middleware/auth');
+const { allowEdgeCache } = require('../lib/edgeCache');
+const { PUBLISHED_READ, assertPublished, readsPublishedOnly } = require('../lib/tokenUses');
 
 async function galleryRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext);
 
   fastify.get('/galleries', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       querystring: {
@@ -23,13 +26,16 @@ async function galleryRoutes(fastify) {
       tenantId: request.tenantId,
       search,
       contentId,
+      status: readsPublishedOnly(request) ? 'published' : undefined,
       page,
       limit
     });
+    allowEdgeCache(request, reply, result.items);
     return reply.send(result);
   });
 
   fastify.get('/galleries/:id', {
+    config: PUBLISHED_READ,
     preHandler: [authenticate],
     schema: {
       params: {
@@ -42,10 +48,11 @@ async function galleryRoutes(fastify) {
     }
   }, async (request, reply) => {
     try {
-      const gallery = await galleryService.getGallery({
+      const gallery = assertPublished(request, await galleryService.getGallery({
         tenantId: request.tenantId,
         galleryId: request.params.id
-      });
+      }));
+      allowEdgeCache(request, reply, [gallery]);
       return reply.send({ gallery });
     } catch (error) {
       return reply.code(404).send({ error: 'GalleryNotFound', message: error.message });
@@ -159,7 +166,8 @@ async function galleryRoutes(fastify) {
     try {
       await galleryService.deleteGallery({
         tenantId: request.tenantId,
-        galleryId: request.params.id
+        galleryId: request.params.id,
+        userId: request.user?._id
       });
       return reply.send({ success: true });
     } catch (error) {

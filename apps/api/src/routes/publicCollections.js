@@ -1,7 +1,7 @@
 const {
   tenantContext
 } = require('../middleware/auth');
-const { checkRequestLimit } = require('../middleware/requestLimitGuard');
+const { requestLimitHook } = require('../middleware/requestLimitGuard');
 const {
   listEntries,
   findEntryBySlug,
@@ -13,6 +13,7 @@ const {
 } = require('../services/collectionTypeService');
 const { extractTrustedClientIp } = require('../services/clientIp');
 const RedisRateLimitStore = require('../services/redisRateLimitStore');
+const edgeCachePurgeService = require('../services/edgeCachePurgeService');
 const {
   entryListQuerySchema,
   collectionQuerySchema
@@ -20,6 +21,7 @@ const {
 
 const DEFAULT_CACHE_TTL_MS = 60 * 1000;
 const cacheStore = new Map();
+let nextSweepAt = 0;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 60;
 
@@ -147,10 +149,28 @@ function getFromCache(key) {
   return cached.value;
 }
 
+// These reads are cached in front of the API as well, and a change purges only
+// that copy. The one kept here would fill it with old data again.
+function getReadFromCache(key) {
+  return edgeCachePurgeService.isEnabled() ? null : getFromCache(key);
+}
+
+function setReadCache(key, value) {
+  if (!edgeCachePurgeService.isEnabled()) setCache(key, value);
+}
+
 function setCache(key, value, ttl = DEFAULT_CACHE_TTL_MS) {
+  const now = Date.now();
+  // Queries that are never repeated would otherwise stay in memory for good.
+  if (now >= nextSweepAt) {
+    for (const [staleKey, { expiresAt }] of cacheStore) {
+      if (expiresAt < now) cacheStore.delete(staleKey);
+    }
+    nextSweepAt = now + DEFAULT_CACHE_TTL_MS;
+  }
   cacheStore.set(key, {
     value,
-    expiresAt: Date.now() + ttl
+    expiresAt: now + ttl
   });
 }
 
@@ -222,7 +242,7 @@ async function publicCollectionRoutes(fastify) {
     'rate-limit:public-query:'
   );
   fastify.addHook('preHandler', tenantContext);
-  fastify.addHook('preHandler', checkRequestLimit);
+  fastify.addHook('preHandler', requestLimitHook);
 
   fastify.get('/public/collections/:key', {
     schema: {
@@ -261,7 +281,7 @@ async function publicCollectionRoutes(fastify) {
       JSON.stringify(query)
     ]);
 
-    const cached = getFromCache(cacheKey);
+    const cached = getReadFromCache(cacheKey);
     if (cached) {
       return reply.send(cached);
     }
@@ -281,7 +301,7 @@ async function publicCollectionRoutes(fastify) {
         pagination: result.pagination
       };
 
-      setCache(cacheKey, response);
+      setReadCache(cacheKey, response);
       return reply.send(response);
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entries');
@@ -321,7 +341,7 @@ async function publicCollectionRoutes(fastify) {
       request.params.slug
     ]);
 
-    const cached = getFromCache(cacheKey);
+    const cached = getReadFromCache(cacheKey);
     if (cached) {
       return reply.send(cached);
     }
@@ -341,7 +361,7 @@ async function publicCollectionRoutes(fastify) {
 
       const [entryWithLabels] = attachEnumLabels({ items: [entry], collectionType });
       const response = { entry: sanitiseEntry(entryWithLabels) };
-      setCache(cacheKey, response);
+      setReadCache(cacheKey, response);
       return reply.send(response);
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entry');

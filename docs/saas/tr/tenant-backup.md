@@ -42,7 +42,7 @@ ContextHub yalnızca `drive.file` scope'unu ister. Bu scope, uygulamanın oluşt
 
 ## Yedeğe neler dahildir?
 
-- **Veritabanı:** tenant kayıtları, gzip ile sıkıştırılmış NDJSON parçaları olarak yazılır.
+- **Veritabanı:** tenant kayıtları, gzip ile sıkıştırılmış NDJSON parçaları olarak yazılır. `llms.txt` ve `llms-full.txt` metinleri de dahildir. Kullanıcı kayıtlarından yalnız ad, e-posta ve durum gibi tanımlayıcı alanlar yer alır.
 - **Dosyalar:** tenant'ın yüklediği medya objeleri, varyantlarıyla birlikte.
 - **Manifest ve envanter:** her çalışma SHA-256 checksum'ları içeren bir manifest yazar; böylece yedek geri yüklenmeden önce doğrulanabilir.
 
@@ -72,7 +72,7 @@ Geri yükleme kuralları:
 - **Yalnız eksik kayıtları tamamla** varsayılan yöntemdir: mevcut kayıt ve dosyalar korunur; yalnız eksikler seçilen yedek noktasının son halinden eklenir. Yedekteki silmeler uygulanmaz. Tekil kayıtları kurtarmak için koleksiyonu komple silmeniz gerekmez.
 - **Boş koleksiyonlara geri yükle** yönteminde seçilen koleksiyonların boş olması gerekir. İki yöntem de mevcut kayıtların üzerine yazmaz.
 - Kapsam seçimi bağlı veri grupları için uyarı gösterir. Doğrulama, referans verilen kayıtların hedefte bulunmasını veya seçilen kapsamla gelmesini kontrol eder. Eksik ilişkiler onayı engeller; ilgili koleksiyon, alan ve kimlik gösterilir. Medya dosyaları depolamada eksikse dosyaları da seçin. HTML içine yazılmış serbest bağlantılar ve harici URL’ler veritabanı ilişkisi olarak doğrulanmaz.
-- Geri yüklenebilen veri CMS verisidir: içerikler ve sürümleri, içerik tipleri, özel alan tanımları, collection'lar ve kayıtları, medya ve galeriler, kategori, etiket ve taksonomiler, menüler, form tanımları ve placement tanımları. Form cevapları isteğe bağlıdır ve varsayılan olarak seçili değildir.
+- Geri yüklenebilen veri CMS verisidir: içerikler ve sürümleri, içerik tipleri, özel alan tanımları, collection'lar ve kayıtları, medya ve galeriler, kategori, etiket ve taksonomiler, menüler, form tanımları, placement tanımları ve `llms.txt` metinleri. Form cevapları isteğe bağlıdır ve varsayılan olarak seçili değildir.
 - Form cevaplarını seçerseniz cevaplar ve kayıtlı durumları birlikte geri yüklenir. Formlar yeniden gönderilmez; gönderim bildirimleri ve webhook işlemleri tetiklenmez.
 - Onay, doğrulanan kapsam için geçerlidir. Koleksiyon veya medya dosyası seçimini değiştirmek yeniden dry-run gerektirir.
 - Drive üzerinden geri yükleme, bağlı hesaptaki orijinal yedekleri okur; Drive’dan indirilen ZIP dosyasını içe aktarmaz.

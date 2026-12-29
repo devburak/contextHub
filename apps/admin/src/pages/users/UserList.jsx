@@ -13,6 +13,7 @@ import {
   ArrowPathIcon
 } from '@heroicons/react/24/outline'
 import { userAPI } from '../../lib/userAPI.js'
+import { roleAPI } from '../../lib/roleAPI.js'
 import { useApiError } from '../../lib/useApiError.js'
 import { useToast } from '../../contexts/ToastContext.jsx'
 import { useAuth } from '../../contexts/AuthContext.jsx'
@@ -55,6 +56,13 @@ export default function UserList() {
       role: roleFilter !== 'all' ? roleFilter : undefined 
     }),
   })
+
+  const { data: roles } = useQuery({
+    queryKey: ['roles'],
+    queryFn: roleAPI.getRoles,
+    enabled: currentUserRole === 'owner' || hasPermission(PERMISSIONS.ROLES_VIEW),
+  })
+  const roleNames = new Map(roles?.roles?.map((role) => [role.key, role.name]))
 
   // Kullanıcı silme
   const deleteUserMutation = useMutation({
@@ -293,7 +301,7 @@ export default function UserList() {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">
                             <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${roleInfo.className}`}>
-                              {t(roleInfo.labelKey)}
+                              {ROLE_PRESENTATION[user.role] ? t(roleInfo.labelKey) : roleNames.get(user.role) || user.role}
                             </span>
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">

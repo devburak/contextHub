@@ -1,6 +1,17 @@
 import axios from 'axios'
+import i18next from 'i18next'
 import { shouldInvalidateSession } from './sessionInvalidationPolicy.js'
 import { getActiveLocale } from './localePreference.js'
+import {
+  getSessionConflict,
+  getSessionIdentity,
+  identityOf,
+  reportSessionConflict,
+  resolveSessionConflict,
+  sameIdentity,
+  setSessionIdentity,
+  waitForSession,
+} from './sessionGuard.js'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 let csrfToken = null
@@ -32,6 +43,7 @@ export const apiClient = axios.create({
 // neither read nor persist it.
 apiClient.interceptors.request.use((config) => {
   config.__sessionRevision = sessionRevision
+  config.__sessionIdentity = getSessionIdentity()
 
   // Sunucu hata mesajlarını bu dile göre yerelleştirir. Accept-Language tarayıcı
   // tarafından yönetildiği için kullanıcının panel seçimini ayrı bir başlıkla
@@ -59,27 +71,130 @@ apiClient.interceptors.request.use((config) => {
   return config
 })
 
-// Response interceptor to handle auth errors
+const SESSION_CHANGED_ERRORS = new Set(['InvalidCsrfToken', 'SessionTenantMismatch'])
+const isRead = (config) => ['get', 'head', 'options'].includes(String(config?.method || 'get').toLowerCase())
+
+let sessionCheck = null
+
+/** Reads the session behind the cookie without binding this tab to it. */
+function readCurrentSession() {
+  sessionCheck ||= apiClient.get('/auth/session', { __sessionCheck: true })
+    .then(({ data }) => data)
+    .finally(() => { sessionCheck = null })
+  return sessionCheck
+}
+
+/**
+ * Compares the session with this tab and reports the outcome. Returns the
+ * session (null when signed out), or undefined when nothing can be concluded.
+ * `accepts` names sessions that the caller can use although they differ.
+ */
+export async function checkSession({ prompt = false, accepts } = {}) {
+  const expected = getSessionIdentity()
+  if (!expected) return undefined
+  let session = null
+  try {
+    session = await readCurrentSession()
+  } catch (error) {
+    if (error.response?.status !== 401) return undefined
+  }
+  // The person signed out or switched in this tab while the check was running.
+  if (!sameIdentity(expected, getSessionIdentity())) return undefined
+  if (sessionTransitionDepth > 0 && !prompt) return undefined
+
+  if (sameIdentity(expected, identityOf(session))) {
+    setCsrfToken(session.csrfToken)
+    resolveSessionConflict()
+  } else if (!session || !accepts?.(session)) {
+    reportSessionConflict(session, { prompt })
+  }
+  return session
+}
+
+/** Signing out and choosing a tenant do not depend on the tenant of this tab. */
+function fitsAnySession(config, session) {
+  if (config.url === '/auth/logout') return true
+  return ['/auth/logout-all', '/auth/switch-tenant'].includes(config.url)
+    && identityOf(session)?.userId === getSessionIdentity()?.userId
+}
+
+/**
+ * Handles a refusal that happened because the shared session changed. The API
+ * refuses these before the route runs, so repeating the request is safe, but
+ * only for the same user and tenant.
+ */
+async function recoverSession(error) {
+  const { config } = error
+  const read = isRead(config)
+  const accepts = (current) => fitsAnySession(config, current)
+  const session = await checkSession({ prompt: !read, accepts })
+  const identityKept = sameIdentity(config.__sessionIdentity, getSessionIdentity())
+
+  if (session && identityKept && !config.__sessionRetried) {
+    const fits = sameIdentity(config.__sessionIdentity, identityOf(session))
+    const refusedBeforeRoute = read || SESSION_CHANGED_ERRORS.has(error.response?.data?.error)
+    if (refusedBeforeRoute && (fits || accepts(session))) {
+      if (!fits) setCsrfToken(session.csrfToken)
+      return apiClient.request({ ...config, __sessionRetried: true })
+    }
+  }
+
+  if (identityKept && getSessionConflict()) {
+    // Reads wait, so that a failed refresh does not replace a page that holds
+    // unsaved work. Writes fail at once: the person has to save again.
+    if (read && !config.url?.startsWith('/auth/session')) {
+      if (await waitForSession()) return apiClient.request({ ...config, __sessionRetried: false })
+    } else if (error.response?.data && typeof error.response.data === 'object') {
+      error.response.data.message = i18next.t('errors.InvalidCsrfToken')
+    }
+  }
+  throw error
+}
+
 apiClient.interceptors.response.use(
   (response) => {
-    if (response.data?.csrfToken) {
-      setCsrfToken(response.data.csrfToken)
+    const { config, data } = response
+    if (!data?.csrfToken || config.__sessionCheck) return response
+
+    const identity = getSessionIdentity()
+    if (config.url === '/auth/session' && identity && !sameIdentity(identity, identityOf(data))) {
+      // Taking over this token would let the open page write to another tenant.
+      reportSessionConflict(data)
+      return response
+    }
+    setCsrfToken(data.csrfToken)
+    // Creating a tenant and accepting an invitation switch the session to it.
+    const joinedTenantId = !config.url?.startsWith('/auth/') && data.membership && (data.tenant?.id || data.membership.tenantId)
+    if (identity && joinedTenantId) {
+      setSessionIdentity({ ...identity, tenantId: String(joinedTenantId) })
     }
     return response
   },
   (error) => {
-    const requestUrl = String(error.config?.url || '')
+    const { config } = error
+    if (!config || config.__sessionCheck) return Promise.reject(error)
+
+    const requestUrl = String(config.url || '')
+    const errorCode = error.response?.data?.error
     const isSessionTransitionRequest = requestUrl.startsWith('/auth/switch-tenant')
-    const requestRevision = Number(error.config?.__sessionRevision)
     const isPendingMfaRequest = /^\/auth\/mfa\/(challenge|verify|email|cancel)$/.test(requestUrl)
+
+    if (config.__sessionIdentity && SESSION_CHANGED_ERRORS.has(errorCode)) {
+      return recoverSession(error)
+    }
+
     if (!isPendingMfaRequest && shouldInvalidateSession({
       status: error.response?.status,
-      errorCode: error.response?.data?.error,
-      requestRevision,
+      errorCode,
+      requestRevision: Number(config.__sessionRevision),
       currentRevision: sessionRevision,
       sessionTransitioning: sessionTransitionDepth > 0,
       isSessionTransitionRequest,
     })) {
+      if (error.response.status === 401 && config.__sessionIdentity) {
+        // The page may hold unsaved work, so it stays until the person decides.
+        return requestUrl.startsWith('/auth/logout') ? Promise.reject(error) : recoverSession(error)
+      }
       setCsrfToken(null)
       setActiveTenantId(null)
       if (typeof window !== 'undefined') {

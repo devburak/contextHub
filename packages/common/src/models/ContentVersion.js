@@ -10,6 +10,8 @@ const contentVersionSchema = new Schema({
   status: { type: String, enum: ['draft', 'scheduled', 'published', 'archived'], default: 'draft' },
   summary: { type: String, default: '' },
   lexical: { type: Schema.Types.Mixed },
+  // Copied from the content: `lexical` is older than `html`.
+  lexicalStale: { type: Boolean, default: undefined },
   html: { type: String },
   featuredMediaId: { type: Schema.Types.ObjectId, ref: 'Media' },
   categories: [{ type: Schema.Types.ObjectId, ref: 'Category' }],

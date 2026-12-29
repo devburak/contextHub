@@ -13,6 +13,7 @@ import {
 import { collectionsApi } from '../../lib/api/collections.js'
 import { useAuth } from '../../contexts/AuthContext.jsx'
 import ApiTokenManager from '../../components/ApiTokenManager.jsx'
+import TenantDeletionModal from '../../components/TenantDeletionModal.jsx'
 import TenantTabs from '../../components/TenantTabs.jsx'
 import { formatBytes } from '../../components/forms/formFileUtils'
 
@@ -33,13 +34,6 @@ const EMPTY_STATE = {
     url: '',
     hasSecret: false,
     secret: ''
-  },
-  branding: {
-    siteName: '',
-    logoUrl: '',
-    primaryColor: '',
-    secondaryColor: '',
-    description: ''
   },
   limits: {
     entries: '',
@@ -177,14 +171,6 @@ const mergeWithDefaults = (settings) => {
       hasSecret: Boolean(settings.webhook?.hasSecret),
       secret: ''
     },
-    branding: {
-      ...EMPTY_STATE.branding,
-      siteName: settings.branding?.siteName ?? EMPTY_STATE.branding.siteName,
-      logoUrl: settings.branding?.logoUrl ?? EMPTY_STATE.branding.logoUrl,
-      primaryColor: settings.branding?.primaryColor ?? EMPTY_STATE.branding.primaryColor,
-      secondaryColor: settings.branding?.secondaryColor ?? EMPTY_STATE.branding.secondaryColor,
-      description: settings.branding?.description ?? EMPTY_STATE.branding.description
-    },
     limits: {
       entries: toStringValue(settings.limits?.entries),
       media: toStringValue(settings.limits?.media),
@@ -236,13 +222,6 @@ const buildPayload = (state, secretFlags, secretEditState, metadataText) => {
     webhook: {
       enabled: state.webhook.enabled,
       url: state.webhook.url?.trim() ?? ''
-    },
-    branding: {
-      siteName: state.branding.siteName?.trim() ?? '',
-      logoUrl: state.branding.logoUrl?.trim() ?? '',
-      primaryColor: state.branding.primaryColor?.trim() ?? '',
-      secondaryColor: state.branding.secondaryColor?.trim() ?? '',
-      description: state.branding.description?.trim() ?? ''
     },
     limits: {
       entries: sanitizeNumberInput(state.limits.entries),
@@ -563,10 +542,6 @@ export default function TenantSettings() {
   const [featureKeyInput, setFeatureKeyInput] = useState('')
   const [showTenantDeletion, setShowTenantDeletion] = useState(false)
   const [tenantDeletionPreflight, setTenantDeletionPreflight] = useState(null)
-  const [tenantDeletionPassword, setTenantDeletionPassword] = useState('')
-  const [tenantDeletionConfirmation, setTenantDeletionConfirmation] = useState('')
-  const [tenantDeletionReason, setTenantDeletionReason] = useState('')
-  const [tenantDeletionBusy, setTenantDeletionBusy] = useState(false)
 
   useEffect(() => {
     setFormState(JSON.parse(JSON.stringify(EMPTY_STATE)))
@@ -775,24 +750,6 @@ export default function TenantSettings() {
     }
   }
 
-  const confirmTenantDeletion = async () => {
-    setTenantDeletionBusy(true)
-    try {
-      await tenantAPI.deleteTenant(activeTenantId, {
-        currentPassword: tenantDeletionPassword,
-        confirmation: tenantDeletionConfirmation,
-        reason: tenantDeletionReason,
-        cancelAtPeriodEnd: false
-      })
-      window.location.assign('/varliklar')
-    } catch (error) {
-      setFeedback({ type: 'error', message: describeError(error, 'tenantSettings.delete_failed') })
-      setShowTenantDeletion(false)
-    } finally {
-      setTenantDeletionBusy(false)
-    }
-  }
-
   // Advanced Metadata için canlı JSON denetimi: metin geçerli bir JSON nesnesi değilse
   // alanı işaretle ve kaydı engelle. Boş metin = temizleme, izinli.
   let metadataError = ''
@@ -906,6 +863,7 @@ export default function TenantSettings() {
                         {t('tenantSettings.usage_storage_breakdown', {
                           media: formatBytes(limitsQuery.data.usage.storage.breakdown.media),
                           forms: formatBytes(limitsQuery.data.usage.storage.breakdown.formUploads),
+                          markdown: formatBytes(limitsQuery.data.usage.storage.breakdown.markdown),
                         })}
                       </p>
                     )}
@@ -1200,65 +1158,6 @@ export default function TenantSettings() {
 
         <section className="bg-white border border-gray-200 rounded-xl shadow-sm">
           <div className="border-b border-gray-200 px-6 py-4">
-            <h2 className="text-lg font-semibold text-gray-900">{t('tenantSettings.branding_title')}</h2>
-            <p className="text-sm text-gray-500">{t('tenantSettings.branding_desc')}</p>
-          </div>
-          <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.site_name_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.siteName}
-                onChange={handleInputChange('branding', 'siteName')}
-                placeholder={t('tenantSettings.site_name_placeholder')}
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.logo_url_label')}</label>
-              <input
-                type="url"
-                value={formState.branding.logoUrl}
-                onChange={handleInputChange('branding', 'logoUrl')}
-                placeholder="https://cdn.domain.com/logo.png"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.primary_color_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.primaryColor}
-                onChange={handleInputChange('branding', 'primaryColor')}
-                placeholder="#1D4ED8"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.secondary_color_label')}</label>
-              <input
-                type="text"
-                value={formState.branding.secondaryColor}
-                onChange={handleInputChange('branding', 'secondaryColor')}
-                placeholder="#9333EA"
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700">{t('tenantSettings.short_description_label')}</label>
-              <textarea
-                rows="3"
-                value={formState.branding.description}
-                onChange={handleInputChange('branding', 'description')}
-                placeholder={t('tenantSettings.short_description_placeholder')}
-                className={FIELD_INPUT_WITH_MARGIN_CLASS}
-              />
-            </div>
-          </div>
-        </section>
-
-        <section className="bg-white border border-gray-200 rounded-xl shadow-sm">
-          <div className="border-b border-gray-200 px-6 py-4">
             <h2 className="text-lg font-semibold text-gray-900">{t('tenantSettings.features_title')}</h2>
             <p className="text-sm text-gray-500">{t('tenantSettings.features_desc')}</p>
           </div>
@@ -1400,45 +1299,12 @@ export default function TenantSettings() {
       </form>
 
       {showTenantDeletion && tenantDeletionPreflight && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl">
-            <h2 className="text-xl font-semibold text-gray-900">{t('tenantSettings.delete_modal_title')}</h2>
-            <p className="mt-2 text-sm text-gray-600">
-              {t('tenantSettings.delete_modal_desc', {
-                days: tenantDeletionPreflight.retentionDays,
-                content: tenantDeletionPreflight.impact?.content || 0,
-                media: tenantDeletionPreflight.impact?.media || 0
-              })}
-            </p>
-            <div className="mt-5 space-y-4">
-              <label className="block text-sm font-medium text-gray-700">
-                {t('tenantSettings.delete_password')}
-                <input type="password" autoComplete="current-password" value={tenantDeletionPassword} onChange={(event) => setTenantDeletionPassword(event.target.value)} className={FIELD_INPUT_WITH_MARGIN_CLASS} />
-              </label>
-              <label className="block text-sm font-medium text-gray-700">
-                {t('tenantSettings.delete_confirmation', { slug: tenantDeletionPreflight.tenant.slug })}
-                <input type="text" value={tenantDeletionConfirmation} onChange={(event) => setTenantDeletionConfirmation(event.target.value)} className={FIELD_INPUT_WITH_MARGIN_CLASS} />
-              </label>
-              <label className="block text-sm font-medium text-gray-700">
-                {t('tenantSettings.delete_reason')}
-                <textarea rows="3" value={tenantDeletionReason} onChange={(event) => setTenantDeletionReason(event.target.value)} className={FIELD_INPUT_WITH_MARGIN_CLASS} />
-              </label>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button type="button" disabled={tenantDeletionBusy} onClick={() => setShowTenantDeletion(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700">
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={tenantDeletionBusy || !tenantDeletionPassword || tenantDeletionConfirmation !== tenantDeletionPreflight.tenant.slug}
-                onClick={confirmTenantDeletion}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                {tenantDeletionBusy ? t('common.deleting') : t('tenantSettings.delete_confirm')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <TenantDeletionModal
+          tenantId={activeTenantId}
+          preflight={tenantDeletionPreflight}
+          onClose={() => setShowTenantDeletion(false)}
+          onDeleted={() => window.location.assign('/varliklar')}
+        />
       )}
 
     </div>

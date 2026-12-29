@@ -64,7 +64,7 @@ export default function TenantSelection() {
                   <p className="text-sm text-gray-500">
                     {t('tenant.role_label', {
                       // Rol adı özel (custom) olabilir; bilinen bir rol değilse ham değeri göster.
-                      role: t(`role.${membership.role}`, { defaultValue: membership.role }),
+                      role: t(`role.${membership.role}`, { defaultValue: membership.roleMeta?.name || membership.role }),
                     })}
                   </p>
                   <button

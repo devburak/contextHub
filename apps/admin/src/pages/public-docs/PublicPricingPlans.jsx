@@ -15,11 +15,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Tek tenant ile keşfedin',
-        features: ['1 kullanıcı / 1 owner', '500 MB depolama', 'Ayda 1.000 API isteği'],
+        features: ['1 kullanıcı / 1 owner', '500 MB depolama', 'Ayda 10.000 istek birimi'],
       },
       en: {
         tagline: 'Explore with one tenant',
-        features: ['1 user / 1 owner', '500 MB storage', '1,000 API requests per month'],
+        features: ['1 user / 1 owner', '500 MB storage', '10,000 request units per month'],
       },
     },
   },
@@ -31,11 +31,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Üretim tenant’ları için',
-        features: ['5 kullanıcı / 2 owner', '3 GB depolama', 'Ayda 50.000 API isteği'],
+        features: ['5 kullanıcı / 2 owner', '5 GB depolama', 'Ayda 150.000 istek birimi'],
       },
       en: {
         tagline: 'For production tenants',
-        features: ['5 users / 2 owners', '3 GB storage', '50,000 API requests per month'],
+        features: ['5 users / 2 owners', '5 GB storage', '150,000 request units per month'],
       },
     },
   },
@@ -47,11 +47,11 @@ const PLANS = [
     copy: {
       tr: {
         tagline: 'Yüksek trafik ve geniş ekipler için',
-        features: ['Sınırsız kullanıcı / 5 owner', '5 GB depolama', 'Ayda 150.000 API isteği'],
+        features: ['Sınırsız kullanıcı / 5 owner', '50 GB depolama', 'Ayda 500.000 istek birimi'],
       },
       en: {
         tagline: 'For higher traffic and larger teams',
-        features: ['Unlimited users / 5 owners', '5 GB storage', '150,000 API requests per month'],
+        features: ['Unlimited users / 5 owners', '50 GB storage', '500,000 request units per month'],
       },
     },
   },
@@ -95,6 +95,11 @@ const COPY = {
     capabilities: 'Pro ve Pro Max; ekip iş akışları, Semantic Search, benzer içerik yönetimi ve yönetilen tenant yedekleme yeteneklerini içerir.',
     terms: 'Satın almadan önce hizmet koşulları, gizlilik aydınlatması, teslimat–iptal–iade şartları ve uygulanabildiği ölçüde mesafeli satış sözleşmesi incelenmelidir.',
     capabilitiesTitle: 'Dahil olan yetenekler',
+    requestUnitsTitle: 'İstek birimi nedir?',
+    requestUnits: 'ContextHub edge önbelleğinden sunulan standart API yanıtı bir istek birimi kullanır. Yönetim paneli oturumundan yapılan istekler ve doğrudan medya alan adından yapılan indirmeler sıfır birim kullanır.',
+    cacheAdvice: 'Tekrar eden istekleri kendi altyapınızdan karşılamak için uygulamanızda katmanlı önbellekleme kullanmanızı öneririz. ContextHub’a istek göndermeden sunduğunuz yanıtlar API kotasına yansımaz.',
+    requestPricing: 'İstek fiyatlandırmasını kullanım ve hizmet sunum maliyetleri ışığında değerlendiriyoruz. Güncel koşullar ilgili paket veya sözleşmeye tabidir.',
+    cacheGuide: 'Katmanlı önbellekleme rehberi',
     purchaseTitle: 'Satın alma ve yenileme',
     enterpriseSubject: 'ContextHub Enterprise teklifi',
   },
@@ -119,6 +124,11 @@ const COPY = {
     capabilities: 'Pro and Pro Max include team workflows, Semantic Search, related-content management, and managed tenant backup capabilities.',
     terms: 'Review the terms, privacy notice, delivery–cancellation–refund terms, and any applicable distance-selling agreement before purchase.',
     capabilitiesTitle: 'Included capabilities',
+    requestUnitsTitle: 'What is a request unit?',
+    requestUnits: 'A standard API response served from the ContextHub edge cache uses one request unit. Signed-in admin panel requests and downloads served directly from the media domain use zero units.',
+    cacheAdvice: 'We recommend layered caching in your application to serve repeat requests from your own infrastructure. Responses served without a call to ContextHub do not use API request units.',
+    requestPricing: 'We review request pricing in light of usage and the cost of delivering the service. Current terms are governed by the applicable plan or agreement.',
+    cacheGuide: 'Layered caching guide',
     purchaseTitle: 'Buying and renewal',
     enterpriseSubject: 'ContextHub Enterprise quote',
   },
@@ -219,6 +229,19 @@ export default function PublicPricingPlans({ locale = 'en', isAuthenticated = fa
       >
         <h2>{labels.capabilitiesTitle}</h2>
         <p>{labels.capabilities}</p>
+      </section>
+
+      <section
+        id={normalizedLocale === 'tr' ? 'istek-birimi-nedir' : 'what-is-a-request-unit'}
+        className="docs-pricing-details"
+      >
+        <h2>{labels.requestUnitsTitle}</h2>
+        <p>{labels.requestUnits}</p>
+        <p>{labels.cacheAdvice}</p>
+        <p>{labels.requestPricing}</p>
+        <div className="docs-pricing-links">
+          <a href="/docs/caching">{labels.cacheGuide}</a>
+        </div>
       </section>
 
       <section

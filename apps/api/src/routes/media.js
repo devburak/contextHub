@@ -4,6 +4,11 @@ const {
   requireAuthor,
 } = require('../middleware/auth')
 const mediaService = require('../services/mediaService')
+const { LIST_IMAGES, isLimitedToken } = require('../lib/tokenUses')
+
+// The token of a website has no role of its own, its use has already been checked.
+const requireAuthorOrWebsite = async (request, reply) =>
+  isLimitedToken(request.apiToken) ? undefined : requireAuthor(request, reply)
 
 async function mediaRoutes(fastify) {
   fastify.addHook('preHandler', tenantContext)
@@ -199,7 +204,8 @@ async function mediaRoutes(fastify) {
   })
 
   fastify.get('/media', {
-    preHandler: [authenticate, requireAuthor],
+    config: { tokenUse: LIST_IMAGES },
+    preHandler: [authenticate, requireAuthorOrWebsite],
     schema: {
       querystring: {
         type: 'object',
@@ -225,6 +231,14 @@ async function mediaRoutes(fastify) {
         : request.query.tags
           ? String(request.query.tags).split(',')
           : []
+
+      if (isLimitedToken(request.apiToken)) {
+        return reply.send(await mediaService.listPublicImages({
+          tenantId: request.tenantId,
+          search: request.query.search,
+          pagination: { page: request.query.page, limit: request.query.limit },
+        }))
+      }
 
       const result = await mediaService.listMedia({
         tenantId: request.tenantId,

@@ -32,6 +32,12 @@ const activityDescriptionKeys = {
   'session.revoked.all': 'activities.action_session_revoked_all',
   'session.tenant.switched': 'activities.action_session_tenant_switched',
   'tenant.ownership.transfer': 'activities.action_tenant_ownership_transfer',
+  'subscription.cancel': 'activities.action_subscription_cancel',
+  'content.markdown.enable': 'activities.action_content_markdown_enable',
+  'content.markdown.disable': 'activities.action_content_markdown_disable',
+  'text_file.update': 'activities.action_text_file_update',
+  'text_file.publish': 'activities.action_text_file_publish',
+  'text_file.unpublish': 'activities.action_text_file_unpublish',
   'api_token.created': 'activities.action_api_token_created',
   'api_token.updated': 'activities.action_api_token_updated',
   'api_token.deleted': 'activities.action_api_token_deleted',
@@ -48,6 +54,12 @@ const activityIcons = {
   'user.profile.update': { icon: UserIcon, color: 'text-blue-600', bg: 'bg-blue-100' },
   'user.delete': { icon: UserIcon, color: 'text-red-600', bg: 'bg-red-100' },
   'tenant.ownership.transfer': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'subscription.cancel': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'content.markdown.enable': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'content.markdown.disable': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'text_file.update': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'text_file.publish': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
+  'text_file.unpublish': { icon: ShieldCheckIcon, color: 'text-amber-600', bg: 'bg-amber-100' },
 }
 
 const formatRelativeTime = (date, t) => {

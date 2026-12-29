@@ -3,6 +3,21 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, TrendingUp, Eye, MousePointer, Target, X, Monitor, Globe } from 'lucide-react';
 import { apiClient as api } from '../../lib/api';
 
+function describeResult({ result, winner }) {
+  switch (result?.status) {
+    case 'winner':
+      return `${winner.name} diğerlerinden belirgin biçimde daha iyi dönüşüm alıyor.`;
+    case 'insufficient_data':
+      return `Henüz belli değil. Her varyantın en az ${result.minimumImpressions} gösterimi ve toplam ${result.minimumConversions} dönüşüm gerekiyor.`;
+    case 'no_clear_winner':
+      return 'Henüz belli değil. Aradaki fark rastlantı olabilir.';
+    case 'single_variant':
+      return 'Karşılaştırma için en az iki aktif varyant gerekiyor.';
+    default:
+      return '';
+  }
+}
+
 export default function PlacementAnalytics() {
   const { id } = useParams();
   const [loading, setLoading] = useState(true);
@@ -136,7 +151,8 @@ export default function PlacementAnalytics() {
       {/* A/B Test Results */}
       {abTest && abTest.experiences.length > 1 && (
         <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
-          <h2 className="text-lg font-semibold mb-4">A/B Test Sonuçları</h2>
+          <h2 className="text-lg font-semibold mb-1">A/B Test Sonuçları</h2>
+          <p className="mb-4 text-sm text-gray-600">{describeResult(abTest)}</p>
           
           <div className="space-y-4">
             {abTest.experiences.map((exp) => (
@@ -145,7 +161,7 @@ export default function PlacementAnalytics() {
                   <div>
                     <h3 className="font-medium text-gray-900">{exp.name}</h3>
                     <p className="text-sm text-gray-500">
-                      Ağırlık: {exp.weight}% • Öncelik: {exp.priority}
+                      Ağırlık: {exp.weight} • Öncelik: {exp.priority}
                     </p>
                   </div>
                   {abTest.winner?.experienceId === exp.experienceId && (
