@@ -33,7 +33,7 @@ function sign(payload) {
   return crypto.createHmac('sha256', getSecret()).update(payload).digest('base64url');
 }
 
-function createSession({ tenantId, formId, now = Date.now() }) {
+function createSession({ tenantId, formId, siteReference, now = Date.now() }) {
   const sessionId = crypto.randomUUID();
   const expiresAt = now + SESSION_TTL_SECONDS * 1000;
   const payload = Buffer.from(JSON.stringify({
@@ -41,6 +41,7 @@ function createSession({ tenantId, formId, now = Date.now() }) {
     sid: sessionId,
     tid: String(tenantId),
     fid: String(formId),
+    ...(siteReference ? { site: siteReference } : {}),
     exp: expiresAt
   })).toString('base64url');
 
@@ -54,7 +55,7 @@ function createSession({ tenantId, formId, now = Date.now() }) {
 /**
  * Verify a session token and that it belongs to this tenant and form.
  */
-function verifySession({ token, tenantId, formId, now = Date.now() }) {
+function verifySession({ token, tenantId, formId, siteReference, now = Date.now() }) {
   if (typeof token !== 'string' || !token.includes('.')) {
     throw new FormUploadSessionError('UploadSessionRequired', 'A valid upload session is required');
   }
@@ -74,7 +75,8 @@ function verifySession({ token, tenantId, formId, now = Date.now() }) {
     throw new FormUploadSessionError('UploadSessionInvalid', 'Upload session is not valid');
   }
 
-  if (data.v !== TOKEN_VERSION || data.tid !== String(tenantId) || data.fid !== String(formId)) {
+  if (data.v !== TOKEN_VERSION || data.tid !== String(tenantId) || data.fid !== String(formId)
+      || (data.site !== undefined && data.site !== siteReference)) {
     throw new FormUploadSessionError('UploadSessionInvalid', 'Upload session does not belong to this form');
   }
   if (!Number.isFinite(data.exp) || data.exp <= now) {

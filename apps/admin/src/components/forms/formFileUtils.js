@@ -167,7 +167,7 @@ export function describeMissingUploadSetup(status) {
   if (!status.planAllowed) {
     missing.push({ key: 'plan', text: 'Form üzerinden dosya alma mevcut paketinizde yok.', link: 'Paketleri görüntüle' });
   }
-  if (!status.turnstileConfigured) {
+  if (!status.turnstileConfigured && !status.sitesManaged) {
     missing.push({ key: 'turnstile', text: 'Dosya kabul etmek için Varlık Ayarları\'ndan Turnstile anahtarlarını girin.', link: 'Ayarlara git' });
   }
   return missing;

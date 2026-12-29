@@ -14,6 +14,10 @@ const PUBLISHED_READ = Object.freeze({ tokenUse: READ_PUBLISHED });
 
 const isLimitedToken = (apiToken) => Array.isArray(apiToken?.uses);
 
+const sitesFormReference = (apiToken) => apiToken?.managedBy?.plugin === 'sites'
+  ? apiToken.managedBy.reference
+  : undefined;
+
 const readsPublishedOnly = (request) => isLimitedToken(request.apiToken);
 
 function allowsUse(apiToken, use) {
@@ -38,5 +42,6 @@ module.exports = {
   assertPublished,
   isLimitedToken,
   pluginPermissions,
+  sitesFormReference,
   readsPublishedOnly,
 };

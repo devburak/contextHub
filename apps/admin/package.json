@@ -1,6 +1,6 @@
 {
   "name": "@contexthub/admin",
-  "version": "0.1.82",
+  "version": "0.1.83",
   "private": true,
   "description": "React administration interface for contextHub",
   "type": "module",

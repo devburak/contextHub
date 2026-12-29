@@ -43,6 +43,15 @@ describe('form upload session', () => {
       .toThrowError(expect.objectContaining({ code: 'UploadSessionExpired' }));
   });
 
+  it('binds a managed session to the Sites reference without changing manual sessions', () => {
+    const { token } = sessions.createSession({ tenantId, formId, siteReference: 'site-1' });
+    expect(sessions.verifySession({ token, tenantId, formId, siteReference: 'site-1' }).sessionId).toBeTruthy();
+    for (const siteReference of ['another-site', undefined]) {
+      expect(() => sessions.verifySession({ token, tenantId, formId, siteReference }))
+        .toThrowError(expect.objectContaining({ code: 'UploadSessionInvalid' }));
+    }
+  });
+
   it('rejects a tampered payload, a foreign signature and a missing token', () => {
     const { token } = sessions.createSession({ tenantId, formId });
     const [payload, signature] = token.split('.');

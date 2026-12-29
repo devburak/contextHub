@@ -35,6 +35,7 @@ beforeEach(async () => {
       return reply.code(401).send({ error: 'ApiKeyRequired', message: 'API key is required' })
     }
     request.tenantId = tenantId
+    if (request.headers['x-test-sites-key'] === 'enabled') request.apiToken = { managedBy: { plugin: 'sites', reference: 'site-1' } }
   })
   vi.spyOn(formService, 'getById').mockResolvedValue(form)
 
@@ -47,6 +48,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('public form upload routes', () => {
@@ -73,6 +75,21 @@ describe('public form upload routes', () => {
     expect(response.json().uploadSession).toBe('session')
     expect(formService.getById).toHaveBeenCalledWith({ tenantId, formId })
     expect(createSession).toHaveBeenCalledWith({ tenantId, form, turnstileToken: 'tok', ip: '203.0.113.1' })
+  })
+
+  it('only opens a managed upload session with the renderer credential and a Sites key', async () => {
+    const key = 'test-renderer-credential-at-least-32-bytes'
+    vi.stubEnv('FORM_UPLOADS_SITES_KEY', key)
+    const start = vi.spyOn(formUploadService, 'createSitesSession').mockResolvedValue({ uploadSession: 'sites-session' })
+    const url = `/public/forms/${formId}/uploads/sites-session`
+
+    expect((await call('POST', url, { headers: { 'x-test-sites-key': 'enabled' } })).statusCode).toBe(403)
+    expect((await call('POST', url, { headers: { 'x-ctxhub-sites-upload-key': key } })).statusCode).toBe(403)
+    expect(start).not.toHaveBeenCalled()
+
+    const response = await call('POST', url, { headers: { 'x-ctxhub-sites-upload-key': key, 'x-test-sites-key': 'enabled' } })
+    expect(response.statusCode).toBe(201)
+    expect(start).toHaveBeenCalledWith({ tenantId, form, siteReference: 'site-1' })
   })
 
   it('hides unpublished and unknown forms', async () => {

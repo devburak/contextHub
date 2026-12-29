@@ -1,10 +1,12 @@
+const { timingSafeEqual } = require('node:crypto');
 const { tenantContext } = require('../middleware/auth');
 const { requestLimitHook } = require('../middleware/requestLimitGuard');
 const formService = require('../services/formService');
 const formUploadService = require('../services/formUploadService');
 const localRedisClient = require('../lib/localRedis');
-const { extractTrustedClientIp } = require('../services/clientIp');
+const { extractTrustedClientIp, normalizeIp } = require('../services/clientIp');
 const { validateApiKey } = require('./publicForms');
+const { sitesFormReference } = require('../lib/tokenUses');
 
 /**
  * Upload endpoints are rate limited per tenant and client IP, separately from
@@ -53,6 +55,13 @@ function getSessionToken(request) {
   return request.headers['x-upload-session'] || request.body?.uploadSession;
 }
 
+function isSitesUploadServer(header) {
+  const configured = Buffer.from(process.env.FORM_UPLOADS_SITES_KEY || '');
+  const supplied = Buffer.from(typeof header === 'string' ? header : '');
+  return configured.length >= 32 && supplied.length === configured.length
+    && timingSafeEqual(supplied, configured);
+}
+
 function sendError(request, reply, error) {
   if (KNOWN_ERRORS.has(error?.name)) {
     return reply.code(error.statusCode || 400).send({
@@ -76,7 +85,8 @@ async function prepare(request, reply, scope) {
   await validateApiKey(request, reply);
   if (reply.sent) return null;
 
-  const ip = extractTrustedClientIp(request);
+  const visitorIp = sitesFormReference(request.apiToken) ? normalizeIp(request.headers['x-visitor-ip']) : null;
+  const ip = visitorIp || extractTrustedClientIp(request);
   if (await isRateLimited(scope, request.tenantId, ip)) {
     reply
       .code(429)
@@ -154,6 +164,28 @@ async function publicFormUploadRoutes(fastify) {
     }
   });
 
+  fastify.post('/public/forms/:formId/uploads/sites-session', {
+    schema: { hide: true, params: formParams }
+  }, async (request, reply) => {
+    if (!isSitesUploadServer(request.headers['x-ctxhub-sites-upload-key'])) {
+      return reply.code(403).send({ error: 'SitesUploadServerRequired' });
+    }
+    try {
+      const context = await prepare(request, reply, 'session');
+      if (!context) return;
+      const siteReference = sitesFormReference(request.apiToken);
+      if (!siteReference) return reply.code(403).send({ error: 'SitesContentKeyRequired' });
+      const session = await formUploadService.createSitesSession({
+        tenantId: request.tenantId,
+        form: context.form,
+        siteReference
+      });
+      return reply.header('Cache-Control', 'no-store').code(201).send(session);
+    } catch (error) {
+      return sendError(request, reply, error);
+    }
+  });
+
   fastify.post('/public/forms/:formId/uploads/presign', {
     schema: {
       tags: ['forms'],
@@ -184,7 +216,8 @@ async function publicFormUploadRoutes(fastify) {
         fieldName: request.body.field,
         filename: request.body.filename,
         size: request.body.size,
-        ip: context.ip
+        ip: context.ip,
+        siteReference: sitesFormReference(request.apiToken)
       });
       return reply.code(201).send(result);
     } catch (error) {
@@ -216,7 +249,8 @@ async function publicFormUploadRoutes(fastify) {
         tenantId: request.tenantId,
         form: context.form,
         sessionToken: getSessionToken(request),
-        uploadId: request.params.uploadId
+        uploadId: request.params.uploadId,
+        siteReference: sitesFormReference(request.apiToken)
       });
       return reply.send({ upload });
     } catch (error) {
@@ -241,7 +275,8 @@ async function publicFormUploadRoutes(fastify) {
         tenantId: request.tenantId,
         form: context.form,
         sessionToken: getSessionToken(request),
-        uploadId: request.params.uploadId
+        uploadId: request.params.uploadId,
+        siteReference: sitesFormReference(request.apiToken)
       });
       return reply.send(result);
     } catch (error) {
