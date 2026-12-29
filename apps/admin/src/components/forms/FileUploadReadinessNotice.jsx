@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
-import { getFormUploadStatus } from '../../lib/api/forms';
 import { describeMissingUploadSetup } from './formFileUtils';
 
 const SETTINGS_PATH = '/varliklar/ayarlar';
@@ -10,14 +8,7 @@ const SETTINGS_PATH = '/varliklar/ayarlar';
  * Shown in the form builder when the form has a file field but this tenant
  * cannot receive files yet.
  */
-export default function FileUploadReadinessNotice({ hasFileField, tenantId }) {
-  const { data: status } = useQuery({
-    queryKey: ['formUploadStatus', tenantId],
-    queryFn: getFormUploadStatus,
-    enabled: Boolean(hasFileField),
-    staleTime: 60 * 1000,
-  });
-
+export default function FileUploadReadinessNotice({ hasFileField, status }) {
   const missing = hasFileField ? describeMissingUploadSetup(status) : [];
   if (!missing.length) return null;
 
@@ -34,7 +25,7 @@ export default function FileUploadReadinessNotice({ hasFileField, tenantId }) {
                 {item.link && (
                   <>
                     {' '}
-                    <Link to={SETTINGS_PATH} className="font-medium text-amber-800 underline hover:text-amber-900">
+                    <Link to={item.key === 'plan' ? '/faturalandirma' : SETTINGS_PATH} className="font-medium text-amber-800 underline hover:text-amber-900">
                       {item.link}
                     </Link>
                   </>
