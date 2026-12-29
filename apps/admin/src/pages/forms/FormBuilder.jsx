@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { formsApi } from '../../lib/api/forms';
+import { formsApi, getFormUploadStatus } from '../../lib/api/forms';
 import { useAuth } from '../../contexts/AuthContext';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -28,6 +28,12 @@ export default function FormBuilder() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState('tr'); // tr, en
   const [validationErrors, setValidationErrors] = useState([]);
+  const { data: fileUploadStatus, isError: fileUploadStatusError } = useQuery({
+    queryKey: ['formUploadStatus', activeTenantId],
+    queryFn: getFormUploadStatus,
+    enabled: Boolean(activeTenantId),
+    staleTime: 60 * 1000,
+  });
 
   // Helper function to format error paths in Turkish
   const formatErrorPath = (path) => {
@@ -518,7 +524,7 @@ export default function FormBuilder() {
 
         <FileUploadReadinessNotice
           hasFileField={formData.fields.some((field) => field.type === 'file' && !field.disabled)}
-          tenantId={activeTenantId}
+          status={fileUploadStatus}
         />
 
         {/* Tabs */}
@@ -588,7 +594,11 @@ export default function FormBuilder() {
             </div>
             {/* Field Palette */}
             <div className={`${mobileBuildPanel === 'palette' ? 'block' : 'hidden'} min-h-[50dvh] w-full overflow-y-auto border-gray-200 bg-gray-50 md:block md:w-64 md:border-r`}>
-              <FieldPalette onFieldAdd={handleFieldAdd} />
+              <FieldPalette
+                onFieldAdd={handleFieldAdd}
+                fileUploadStatus={fileUploadStatus}
+                fileUploadStatusError={fileUploadStatusError}
+              />
             </div>
 
             {/* Form Canvas */}

@@ -12,6 +12,8 @@ import {
   RectangleGroupIcon,
   QueueListIcon,
 } from '@heroicons/react/24/outline';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 
 const fieldTypes = [
   {
@@ -70,9 +72,7 @@ const fieldTypes = [
   },
   {
     type: 'file',
-    label: 'Dosya Yükleme',
     icon: DocumentArrowUpIcon,
-    description: 'Dosya yükleme alanı',
   },
   {
     type: 'rating',
@@ -94,31 +94,54 @@ const fieldTypes = [
   },
 ];
 
-export default function FieldPalette({ onFieldAdd }) {
+export default function FieldPalette({ onFieldAdd, fileUploadStatus, fileUploadStatusError }) {
+  const { t } = useTranslation();
+  const planAllowed = fileUploadStatus?.planAllowed;
+
   return (
     <div className="p-4">
       <h3 className="text-sm font-semibold text-gray-900 mb-4">Alan Türleri</h3>
       <div className="space-y-2">
         {fieldTypes.map((fieldType) => {
           const Icon = fieldType.icon;
+          const isFile = fieldType.type === 'file';
+          const disabled = isFile && planAllowed !== true;
+          const upgradeRequired = isFile && planAllowed === false;
+          let description = fieldType.description;
+          if (isFile) {
+            if (upgradeRequired) description = t('formFields.file.upgradeDescription');
+            else if (planAllowed) description = t('formFields.file.description');
+            else description = t(fileUploadStatusError ? 'formFields.file.unavailable' : 'formFields.file.checking');
+          }
           return (
-            <button
-              key={fieldType.type}
-              onClick={() => onFieldAdd(fieldType.type)}
-              className="w-full flex items-start p-3 rounded-lg border-2 border-gray-200 hover:border-indigo-500 hover:bg-indigo-50 transition-colors text-left group"
-            >
-              <div className="flex-shrink-0">
-                <Icon className="h-5 w-5 text-gray-400 group-hover:text-indigo-600" />
-              </div>
-              <div className="ml-3 flex-1 min-w-0">
-                <p className="text-sm font-medium text-gray-900 group-hover:text-indigo-600">
-                  {fieldType.label}
-                </p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {fieldType.description}
-                </p>
-              </div>
-            </button>
+            <div key={fieldType.type}>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onFieldAdd(fieldType.type)}
+                className="flex w-full items-start rounded-lg border-2 border-gray-200 p-3 text-left transition-colors enabled:hover:border-indigo-500 enabled:hover:bg-indigo-50 disabled:cursor-not-allowed disabled:bg-gray-100"
+              >
+                <Icon aria-hidden="true" className="h-5 w-5 flex-shrink-0 text-gray-400" />
+                <span className="ml-3 min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-sm font-medium text-gray-900">
+                      {isFile ? t('formFields.file.label') : fieldType.label}
+                    </span>
+                    {upgradeRequired && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                        {t('tenantTabs.upgrade_required')}
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-gray-600">{description}</span>
+                </span>
+              </button>
+              {upgradeRequired && (
+                <Link to="/faturalandirma" className="ml-3 mt-1 inline-block text-xs font-medium text-indigo-700 underline">
+                  {t('formFields.file.viewPlans')}
+                </Link>
+              )}
+            </div>
           );
         })}
       </div>
