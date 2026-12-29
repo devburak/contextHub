@@ -13,6 +13,7 @@ const {
 } = require('./extensionContract');
 const { createExtensionSessionFacade, createSessionResolver } = require('./extensionSessionFacade');
 const { createExtensionSiteTokenFacade } = require('./extensionSiteTokenFacade');
+const { createExtensionMenuFacade } = require('./extensionMenuFacade');
 const { createExtensionRegistry } = require('./extensionRegistry');
 const roleService = require('../services/roleService');
 const { rbac } = require('@contexthub/common');
@@ -29,6 +30,7 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.api-tokens.issue',
   'tenant.site-tokens.manage',
   'tenant.owners.notify',
+  'tenant.menus.edit',
   'user.sessions.read'
 ]);
 
@@ -205,8 +207,10 @@ function validatePluginManifest(raw, options = {}) {
     (capability) => !SUPPORTED_CAPABILITIES.includes(capability)
   );
   if (unknownCapability) fail(`unsupported plugin capability: ${unknownCapability}`);
-  if (capabilities.includes('tenant.site-tokens.manage') && !capabilities.includes('user.sessions.read')) {
-    fail('tenant.site-tokens.manage requires user.sessions.read');
+  for (const capability of ['tenant.site-tokens.manage', 'tenant.menus.edit']) {
+    if (capabilities.includes(capability) && !capabilities.includes('user.sessions.read')) {
+      fail(`${capability} requires user.sessions.read`);
+    }
   }
   const consumesDomainEvents = uniqueStrings(
     raw.consumesDomainEvents || [],
@@ -422,6 +426,9 @@ function sessionFacades(manifest, app) {
     sessions: createExtensionSessionFacade(manifest, { resolver }),
     ...(manifest.capabilities.includes('tenant.site-tokens.manage')
       ? { siteTokens: createExtensionSiteTokenFacade(manifest, { resolver }) }
+      : {}),
+    ...(manifest.capabilities.includes('tenant.menus.edit')
+      ? { menus: createExtensionMenuFacade(manifest, { resolver }) }
       : {})
   };
 }

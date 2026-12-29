@@ -1,6 +1,7 @@
 const { Menu, Content, CollectionEntry } = require('@contexthub/common/src/models');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { slugify } = require('./categoryService');
 
 const menuEventDeps = {
   emitDomainEvent,
@@ -217,6 +218,17 @@ class MenuService {
   }
   
   /**
+   * Slug vermeden menü oluştur: adından türetilir, doluysa sayı eklenir
+   */
+  async createMenuWithFreeSlug(tenantId, menuData, userId) {
+    const base = slugify(menuData.name) || 'menu';
+    const taken = new Set((await Menu.find({ tenantId, slug: new RegExp(`^${base}(-\\d+)?$`) }).select('slug')).map(({ slug }) => slug));
+    let slug = base;
+    for (let number = 2; taken.has(slug); number++) slug = `${base}-${number}`;
+    return this.createMenu(tenantId, { ...menuData, slug }, userId);
+  }
+
+  /**
    * Menu'yu güncelle
    */
   async updateMenu(tenantId, menuId, updates, userId) {
@@ -245,6 +257,19 @@ class MenuService {
     return menu;
   }
   
+  /** Save the same menu snapshot whose version the editor checked. */
+  async replaceMenuItems(menu, items, userId) {
+    const { tenantId, updatedAt } = menu;
+    menu.$where = { tenantId, updatedAt: updatedAt ?? null };
+    menu.items = items;
+    menu.meta.lastModifiedBy = userId;
+    // Even two requests in the same millisecond must have different versions.
+    menu.updatedAt = new Date(Math.max(Date.now(), (updatedAt?.getTime() ?? 0) + 1));
+    await menu.save({ timestamps: { updatedAt: false } });
+    await emitMenuEvent({ tenantId: String(tenantId), type: 'menu.updated', menu, userId });
+    return menu;
+  }
+
   /**
    * Menu'yu sil
    */

@@ -428,4 +428,5 @@ module.exports = {
   getCategory,
   listCategories,
   mergeCategories,
+  slugify,
 }

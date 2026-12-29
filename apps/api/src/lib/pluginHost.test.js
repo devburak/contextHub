@@ -52,7 +52,7 @@ describe('plugin host', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 13
+      apiRevision: 14
     })
     expect(result.registry.inventory()).toEqual([
       expect.objectContaining({ name: 'dummy', routePrefix: '/api/dummy' })
@@ -120,7 +120,7 @@ describe('plugin host', () => {
       code: 'PLUGIN_CORE_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ apiRevision: 14 }), {
+      validatePluginManifest(validManifest({ apiRevision: 15 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
@@ -245,7 +245,7 @@ describe('plugin host', () => {
       }
     })
 
-    expect(context.revision).toBe(13)
+    expect(context.revision).toBe(14)
     expect(Object.isFrozen(context.sources)).toBe(true)
     expect(context.sources).toEqual({
       getContentSnapshot: expect.any(Function),
@@ -279,6 +279,12 @@ describe('plugin host', () => {
 
     expect(Object.keys(createExtensionApi({ manifest, logger: {} }).ownerNotices)).toEqual(['send'])
     expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('ownerNotices')
+  })
+
+  it('lets a plugin edit menus only together with sessions', () => {
+    const manifest = (capabilities) => validatePluginManifest(validManifest({ capabilities, apiRevision: 14 }), { coreVersion: '0.1.0' })
+    expect(manifest(['tenant.menus.edit', 'user.sessions.read']).capabilities).toContain('tenant.menus.edit')
+    expect(() => manifest(['tenant.menus.edit'])).toThrow('requires user.sessions.read')
   })
 
   it('exposes privileged backup sources and secrets only to declared capabilities', async () => {

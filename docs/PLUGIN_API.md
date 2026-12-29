@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `13`
+- API revision: `14`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -75,6 +75,7 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   sessions, // only with user.sessions.read, only in the API process
   siteTokens, // only with tenant.site-tokens.manage, only in the API process
   ownerNotices, // only with tenant.owners.notify
+  menus, // only with tenant.menus.edit, only in the API process
   log,
 }
 ```
@@ -276,6 +277,27 @@ const { recipients, delivered } = await context.ownerNotices.send({
   Plugin hicbir adresi gormez. Herkese kendi dilindeki metin gider.
 - `paragraphs` duz metindir. `action` istege baglidir ve yalniz panelin bir sayfasina gider.
 - Ayni bildirimin iki kez gitmemesi plugin'in sorumlulugudur.
+
+API revision 14, `tenant.menus.edit` capability'si ile `context.menus` facade'ini ekler.
+`user.sessions.read` capability'sini de ister. Plugin'in sunucusu bir kisinin adina menu
+okur ve duzenler:
+
+```js
+const listed = await context.menus.list({ session, tenantId, permission })
+// null | { canCreate, canUpdate, menus: [{ id, name, slug, location, status, version, items }] }
+await context.menus.save({ session, tenantId, permission, menuId, version, items })
+await context.menus.create({ session, tenantId, permission, name, location, items, copyOf })
+```
+
+- Kiside plugin'in bildirdigi `permission` ile birlikte panelin istedigi menu izni
+  (`menus:view`, `menus:update`, `menus:create`) olmalidir. Oturum bittiyse sonuc `null` olur.
+- `items` ic ice listedir: `{ id?, title, badge?, link?, children? }`. `link`, `{ type: 'custom', url, newTab? }`
+  ya da `{ type: 'category' | 'content' | 'entry', id, newTab? }` olur. `id` tasiyan ogenin verilmeyen
+  alanlari (ikon, gorunurluk, baglanti) oldugu gibi kalir, listede olmayan oge silinir.
+- `version`, duzenlenen menunun surumudur. Menu bu arada degistiyse kaydedilmez.
+- `copyOf` verilirse `items` icindeki kimlikler o menununkilerdir ve yeni menuye kopyalanir.
+- Hatalarin `code` alani `EXTENSION_MENU_` ile baslar: `INVALID`, `FORBIDDEN`, `NOT_FOUND`,
+  `CHANGED`, `READ_ONLY`.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel
