@@ -146,6 +146,66 @@ export async function updateFormResponseStatus({ formId, responseId, status }) {
 }
 
 /**
+ * Whether this tenant can receive files through forms, and the limits that apply
+ */
+export async function getFormUploadStatus() {
+  const response = await apiClient.get(`${BASE}/uploads/status`);
+  return response.data.status;
+}
+
+/**
+ * Short-lived (60 s) download link for a file submitted with a response
+ */
+export async function getResponseFileDownload({ formId, responseId, uploadId }) {
+  const response = await apiClient.get(
+    `${BASE}/${formId}/responses/${responseId}/files/${encodeURIComponent(uploadId)}/download`
+  );
+  return response.data.file;
+}
+
+/**
+ * Move a submitted file to the public media library (admins and owners only)
+ */
+export async function promoteResponseFile({ formId, responseId, uploadId }) {
+  const response = await apiClient.post(
+    `${BASE}/${formId}/responses/${responseId}/files/${encodeURIComponent(uploadId)}/promote`
+  );
+  return response.data.media;
+}
+
+/**
+ * Download responses as CSV or XLSX. Resolves to { blob, filename }.
+ */
+export async function exportFormResponses({ id, format = 'csv', filters = {} }) {
+  const params = { format };
+  if (filters.status) params.status = filters.status;
+  if (filters.startDate) params.startDate = filters.startDate;
+  if (filters.endDate) params.endDate = filters.endDate;
+
+  const response = await apiClient.get(`${BASE}/${id}/responses/export`, { params, responseType: 'blob' });
+  const disposition = response.headers?.['content-disposition'] || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  return { blob: response.data, filename: match ? match[1] : `responses.${format}` };
+}
+
+/**
+ * Files received by a form (Files tab)
+ */
+export async function listFormFiles({ id, page = 1, limit = 20, filters = {} } = {}) {
+  const params = { page, limit };
+  if (filters.status) params.status = filters.status;
+  if (filters.category) params.category = filters.category;
+  if (filters.search) params.search = filters.search;
+  const response = await apiClient.get(`${BASE}/${id}/files`, { params });
+  return response.data;
+}
+
+export async function getFormFileStats({ id }) {
+  const response = await apiClient.get(`${BASE}/${id}/files/stats`);
+  return response.data.stats;
+}
+
+/**
  * Forms API object with all methods
  */
 export const formsApi = {
@@ -166,4 +226,10 @@ export const formsApi = {
   markResponseAsSpam: (formId, responseId) => markResponseAsSpam({ formId, responseId }),
   permanentlyDeleteFormResponse: (formId, responseId) => permanentlyDeleteFormResponse({ formId, responseId }),
   updateFormResponseStatus: (formId, responseId, status) => updateFormResponseStatus({ formId, responseId, status }),
+  getFormUploadStatus: () => getFormUploadStatus(),
+  getResponseFileDownload: (formId, responseId, uploadId) => getResponseFileDownload({ formId, responseId, uploadId }),
+  promoteResponseFile: (formId, responseId, uploadId) => promoteResponseFile({ formId, responseId, uploadId }),
+  exportFormResponses: (id, params = {}) => exportFormResponses({ id, ...params }),
+  listFormFiles: (id, params = {}) => listFormFiles({ id, ...params }),
+  getFormFileStats: (id) => getFormFileStats({ id }),
 };

@@ -27,6 +27,7 @@ const fieldValidationSchema = new Schema({
   pattern: { type: String }, // regex pattern
   fileTypes: [{ type: String }], // allowed file MIME types
   maxFileSize: { type: Number }, // in MB
+  maxFiles: { type: Number }, // files accepted by one file field
   customMessage: { type: Schema.Types.Mixed } // i18n error messages
 }, { _id: false });
 
@@ -96,7 +97,9 @@ const formSettingsSchema = new Schema({
   webhookUrl: { type: String },
   requireAuth: { type: Boolean, default: false }, // require authenticated users
   collectGeo: { type: Boolean, default: false }, // collect geo-location
-  collectDevice: { type: Boolean, default: true } // collect device info
+  collectDevice: { type: Boolean, default: true }, // collect device info
+  // Days a submitted file is kept before automatic deletion (KVKK/GDPR)
+  fileRetentionDays: { type: Number, default: 180, min: 30, max: 730 }
 }, { _id: false });
 
 const formDefinitionSchema = new Schema({

@@ -428,6 +428,8 @@ async function purgeTenant(tenantId, now = new Date(), { purgeExtensions } = {})
   const media = await mediaService.purgeTenantMedia({ tenantId });
   const markdown = await require('./contentMarkdown/queue').purgeTenantFiles(tenant);
   await require('./tenantTextFiles').purgeTenantFiles(tenant);
+  // Files submitted through forms live in the private bucket.
+  const formUploads = await require('./formUploadService').purgeTenantUploads({ tenantId });
   const deleted = {};
   const tenantIdString = tenant._id.toString();
   for (const model of PURGE_MODELS) {
@@ -450,9 +452,9 @@ async function purgeTenant(tenantId, now = new Date(), { purgeExtensions } = {})
     tenant: tenant._id,
     action: 'tenant.purge',
     description: 'Tenant-scoped operational data physically purged',
-    metadata: { deleted, media, markdown, extensions },
+    metadata: { deleted, media, markdown, extensions, formUploads },
   });
-  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown, extensions };
+  return { status: 'purged', purgedAt: tenant.purgedAt, deleted, media, markdown, extensions, formUploads };
 }
 
 async function reconcileDeletedTenantControls() {

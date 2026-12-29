@@ -45,5 +45,6 @@
   "dashboard.updating": "Güncelleniyor...",
   "dashboard.user_slots_remaining": "{{value}} slot kaldı",
   "dashboard.view_my_tenants": "Varlıklarımı Görüntüle",
-  "dashboard.welcome": "Hoş geldiniz, {{name}}! Burada varlık performansınızın genel bir görünümünü bulabilirsiniz."
+  "dashboard.welcome": "Hoş geldiniz, {{name}}! Burada varlık performansınızın genel bir görünümünü bulabilirsiniz.",
+  "dashboard.storage_breakdown": "Medya {{media}} · Form dosyaları {{forms}}"
 }

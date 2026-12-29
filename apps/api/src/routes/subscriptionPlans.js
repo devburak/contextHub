@@ -448,8 +448,12 @@ async function subscriptionPlanRoutes(fastify) {
         ] } } },
         { $group: { _id: null, totalSize: { $sum: '$totalSize' } } },
       ]);
-      const storageUsed = (mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0)
-        + await require('../services/contentMarkdown/queue').getStorageBytes(tenant._id);
+      const mediaStorage = mediaAgg.length > 0 ? mediaAgg[0].totalSize : 0;
+      // Files submitted through forms count toward the same quota.
+      const FormUpload = require('@contexthub/common/src/models/FormUpload');
+      const formUploadStorage = await FormUpload.sumActiveStorage(tenant._id);
+      const markdownStorage = await require('../services/contentMarkdown/queue').getStorageBytes(tenant._id);
+      const storageUsed = mediaStorage + formUploadStorage + markdownStorage;
 
       // Get monthly requests from MongoDB + pending 4-hour deltas
       let monthlyRequests = 0;
@@ -464,7 +468,10 @@ async function subscriptionPlanRoutes(fastify) {
       const usage = {
         users: buildUsageMetric(membershipCount, limits.userLimit),
         owners: buildUsageMetric(ownerCount, limits.ownerLimit),
-        storage: buildUsageMetric(storageUsed, limits.storageLimit),
+        storage: {
+          ...buildUsageMetric(storageUsed, limits.storageLimit),
+          breakdown: { media: mediaStorage, formUploads: formUploadStorage, markdown: markdownStorage },
+        },
         requests: buildUsageMetric(monthlyRequests, limits.monthlyRequestLimit),
       };
 

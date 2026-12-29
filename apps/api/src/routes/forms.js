@@ -5,6 +5,9 @@ const {
   requireAdmin
 } = require('../middleware/auth');
 const formService = require('../services/formService');
+const formUploadService = require('../services/formUploadService');
+const formResponseExportService = require('../services/formResponseExportService');
+const { logSecurityEvent } = require('../services/auditService');
 const {
   createFormSchema,
   updateFormSchema,
@@ -836,6 +839,286 @@ async function formRoutes(fastify) {
         error: 'ResponseGetFailed',
         message: error.message
       });
+    }
+  });
+
+  /**
+   * GET /api/forms/:id/responses/export
+   * Download the responses (with the list's filters) as CSV or XLSX
+   */
+  fastify.get('/forms/:id/responses/export', {
+    preHandler: [authenticate, requireEditor],
+    schema: {
+      tags: ['forms'],
+      description: `Download form responses as CSV or XLSX, using the same filters as the response list. At most ${formResponseExportService.MAX_EXPORT_ROWS} responses per export; files are listed by name and size, never by link. Every export is recorded in the activity log.`,
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          format: { type: 'string', enum: ['csv', 'xlsx'], default: 'csv' },
+          locale: { type: 'string', enum: ['tr', 'en'], default: 'tr' },
+          status: { type: 'string', enum: ['pending', 'processed', 'spam', 'deleted'] },
+          startDate: { type: 'string', format: 'date-time' },
+          endDate: { type: 'string', format: 'date-time' }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const { format, locale, status, startDate, endDate } = request.query;
+      const result = await formResponseExportService.exportResponses({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        format,
+        locale,
+        filters: { status, startDate, endDate }
+      });
+
+      await logSecurityEvent({
+        action: 'form.responses.export',
+        description: 'Form responses exported',
+        userId: request.user?._id || request.user?.id || null,
+        tenantId: request.tenantId,
+        metadata: {
+          formId: request.params.id,
+          format,
+          rows: result.rowCount,
+          filters: { status: status || null, startDate: startDate || null, endDate: endDate || null }
+        },
+        request
+      });
+
+      return reply
+        .header('Content-Type', result.contentType)
+        .header('Content-Disposition', `attachment; filename="${result.filename}"`)
+        .header('Cache-Control', 'no-store')
+        .send(result.body);
+    } catch (error) {
+      if (error.name === 'FormExportError') {
+        return reply.code(error.statusCode).send({ error: error.code, message: error.message, details: error.details });
+      }
+      if (error.name === 'CastError') {
+        return reply.code(404).send({ error: 'FormNotFound', message: 'Form not found' });
+      }
+      request.log.error({ err: error }, 'Failed to export form responses');
+      return reply.code(500).send({ error: 'FormExportFailed', message: 'Failed to export responses' });
+    }
+  });
+
+  const sendUploadError = (request, reply, error, fallback) => {
+    if (error.name === 'FormUploadError') {
+      return reply.code(error.statusCode).send({ error: error.code, message: error.message, details: error.details });
+    }
+    if (error.name === 'CastError') {
+      return reply.code(404).send({ error: 'FormNotFound', message: 'Form not found' });
+    }
+    request.log.error({ err: error }, fallback);
+    return reply.code(500).send({ error: 'FormFilesFailed', message: fallback });
+  };
+
+  /**
+   * GET /api/forms/:id/files
+   * Files received by this form, with filters
+   */
+  fastify.get('/forms/:id/files', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['forms'],
+      description: 'List the files received by a form (attached to a response at some point), newest first.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['available', 'promoted', 'removed'] },
+          category: { type: 'string', enum: ['image', 'document', 'video', 'audio'] },
+          search: { type: 'string', maxLength: 100 },
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const { status, category, search, page, limit } = request.query;
+      const result = await formUploadService.listFormFiles({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        filters: { status, category, search },
+        pagination: { page, limit }
+      });
+      return reply.send(result);
+    } catch (error) {
+      return sendUploadError(request, reply, error, 'Failed to list form files');
+    }
+  });
+
+  /**
+   * GET /api/forms/:id/files/stats
+   * Counts and sizes of the files received by this form
+   */
+  fastify.get('/forms/:id/files/stats', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['forms'],
+      description: 'Counts and sizes of the files a form has received: still stored, moved to media, removed, and stored files by type.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: { id: { type: 'string', description: 'Form ID' } },
+        required: ['id']
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const stats = await formUploadService.getFormFileStats({ tenantId: request.tenantId, formId: request.params.id });
+      return reply.send({ stats });
+    } catch (error) {
+      return sendUploadError(request, reply, error, 'Failed to read form file statistics');
+    }
+  });
+
+  /**
+   * GET /api/forms/uploads/status
+   * Whether this tenant can receive files through forms, and the limits
+   */
+  fastify.get('/forms/uploads/status', {
+    preHandler: [authenticate],
+    schema: {
+      tags: ['forms'],
+      description: 'Report whether form file uploads are available for this tenant (private bucket, plan, Turnstile) and the limits that apply.',
+      security: [{ bearerAuth: [] }]
+    }
+  }, async (request, reply) => {
+    try {
+      const status = await formUploadService.getCapabilities({ tenantId: request.tenantId });
+      return reply.send({ status });
+    } catch (error) {
+      request.log.error({ err: error }, 'Failed to read form upload status');
+      return reply.code(500).send({ error: 'FormUploadStatusFailed', message: 'Failed to read upload status' });
+    }
+  });
+
+  /**
+   * POST /api/forms/:id/responses/:responseId/files/:uploadId/promote
+   * Move a submitted file to the public media library
+   */
+  fastify.post('/forms/:id/responses/:responseId/files/:uploadId/promote', {
+    preHandler: [authenticate, requireAdmin],
+    schema: {
+      tags: ['forms'],
+      description: 'Move a file submitted with a form response to the public media library. The file becomes publicly accessible; the media item is created under the requesting user.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Form ID' },
+          responseId: { type: 'string', description: 'Response ID' },
+          uploadId: { type: 'string', description: 'Upload ID of the file' }
+        },
+        required: ['id', 'responseId', 'uploadId']
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const result = await formUploadService.promoteUpload({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        responseId: request.params.responseId,
+        uploadId: request.params.uploadId,
+        userId: request.user?._id || request.user?.id || null
+      });
+
+      await logSecurityEvent({
+        action: 'form.file.promote',
+        description: 'Form response file moved to the public media library',
+        userId: request.user?._id || request.user?.id || null,
+        tenantId: request.tenantId,
+        metadata: {
+          formId: request.params.id,
+          responseId: request.params.responseId,
+          uploadId: result.uploadId,
+          mediaId: result.mediaId,
+          filename: result.filename
+        },
+        request
+      });
+
+      return reply.send({ media: result });
+    } catch (error) {
+      if (error.name === 'FormUploadError') {
+        return reply.code(error.statusCode).send({ error: error.code, message: error.message, details: error.details });
+      }
+      if (error.name === 'CastError') {
+        return reply.code(404).send({ error: 'UploadNotFound', message: 'File not found' });
+      }
+      request.log.error({ err: error }, 'Failed to move form file to media');
+      return reply.code(500).send({ error: 'FilePromoteFailed', message: 'Failed to move the file to the media library' });
+    }
+  });
+
+  /**
+   * GET /api/forms/:id/responses/:responseId/files/:uploadId/download
+   * Short-lived download link for a file attached to a response
+   */
+  fastify.get('/forms/:id/responses/:responseId/files/:uploadId/download', {
+    preHandler: [authenticate, requireEditor],
+    schema: {
+      tags: ['forms'],
+      description: 'Get a download link (valid for 60 seconds) for a file submitted with a form response. The link is never stored and every request is recorded in the activity log.',
+      security: [{ bearerAuth: [] }],
+      params: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Form ID' },
+          responseId: { type: 'string', description: 'Response ID' },
+          uploadId: { type: 'string', description: 'Upload ID of the file' }
+        },
+        required: ['id', 'responseId', 'uploadId']
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const file = await formUploadService.getDownloadLink({
+        tenantId: request.tenantId,
+        formId: request.params.id,
+        responseId: request.params.responseId,
+        uploadId: request.params.uploadId
+      });
+
+      await logSecurityEvent({
+        action: 'form.file.download',
+        description: 'Form response file download link issued',
+        userId: request.user?._id || request.user?.id || null,
+        tenantId: request.tenantId,
+        metadata: {
+          formId: request.params.id,
+          responseId: request.params.responseId,
+          uploadId: file.uploadId,
+          filename: file.filename
+        },
+        request
+      });
+
+      return reply.header('Cache-Control', 'no-store').send({ file });
+    } catch (error) {
+      if (error.name === 'FormUploadError') {
+        return reply.code(error.statusCode).send({ error: error.code, message: error.message });
+      }
+      if (error.name === 'CastError') {
+        return reply.code(404).send({ error: 'UploadNotFound', message: 'File not found' });
+      }
+      request.log.error({ err: error }, 'Failed to create form file download link');
+      return reply.code(500).send({ error: 'FileDownloadFailed', message: 'Failed to create download link' });
     }
   });
 

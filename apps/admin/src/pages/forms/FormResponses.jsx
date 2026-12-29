@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   getForm,
@@ -9,6 +9,7 @@ import {
   markResponseAsSpam,
   permanentlyDeleteFormResponse,
   updateFormResponseStatus,
+  exportFormResponses,
 } from '../../lib/api/forms';
 import { useAuth } from '../../contexts/AuthContext.jsx';
 import clsx from 'clsx';
@@ -20,6 +21,8 @@ import {
   FunnelIcon,
   NoSymbolIcon,
   CalendarIcon,
+  PaperClipIcon,
+  ArrowDownTrayIcon,
 } from '@heroicons/react/24/outline';
 import {
   CheckCircleIcon,
@@ -28,11 +31,27 @@ import {
   XCircleIcon
 } from '@heroicons/react/20/solid';
 import ResponseDetailModal from '../../components/forms/ResponseDetailModal';
+import FormFilesPanel from '../../components/forms/FormFilesPanel';
+import {
+  formatPreviewValue,
+  readBlobError,
+  saveBlob,
+  toRangeEnd,
+  toRangeStart,
+} from '../../components/forms/formFileUtils';
 
 export default function FormResponses() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, activeTenantId } = useAuth();
+  const { isAuthenticated, activeTenantId, role } = useAuth();
+  const queryClient = useQueryClient();
+  // Moving a file to the public media library is limited to admins and owners (the API enforces it too).
+  const canPublishFiles = role === 'admin' || role === 'owner';
+  // Exports contain every submitted answer; the API allows them from editors up.
+  const canExport = ['editor', 'admin', 'owner'].includes(role);
+  const [view, setView] = useState('responses'); // responses, files
+  const [exporting, setExporting] = useState(null);
+  const [exportError, setExportError] = useState('');
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [selectedResponseId, setSelectedResponseId] = useState(null);
@@ -58,8 +77,9 @@ export default function FormResponses() {
       limit: 20,
       filters: {
         status,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        // The end day is included in full.
+        startDate: toRangeStart(startDate),
+        endDate: toRangeEnd(endDate),
       },
     }),
     {
@@ -119,6 +139,26 @@ export default function FormResponses() {
     } catch (error) {
       console.error('Failed to mark as spam:', error);
       alert('Spam olarak işaretlenemedi. Lütfen tekrar deneyin.');
+    }
+  };
+
+  const handleExport = async (format) => {
+    setExportError('');
+    setExporting(format);
+    try {
+      const { blob, filename } = await exportFormResponses({
+        id,
+        format,
+        filters: { status, startDate: toRangeStart(startDate), endDate: toRangeEnd(endDate) },
+      });
+      saveBlob(blob, filename);
+    } catch (error) {
+      const body = await readBlobError(error);
+      setExportError(body?.error === 'ExportTooLarge'
+        ? `Bu dışa aktarım ${body.details?.count} yanıt içeriyor; en fazla ${body.details?.max} yanıt aktarılabilir. Tarih aralığını daraltın.`
+        : 'Yanıtlar dışa aktarılamadı. Lütfen tekrar deneyin.');
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -234,6 +274,23 @@ export default function FormResponses() {
           </div>
         </div>
         <div className="flex items-center gap-4">
+          {canExport && view === 'responses' && (
+            <div className="flex items-center gap-2">
+              {['xlsx', 'csv'].map((format) => (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={() => handleExport(format)}
+                  disabled={exporting !== null}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  title="Filtrelere uyan yanıtları indir"
+                >
+                  <ArrowDownTrayIcon className="h-4 w-4" />
+                  {exporting === format ? 'Hazırlanıyor…' : format === 'xlsx' ? 'Excel' : 'CSV'}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="text-right">
             <div className="text-2xl font-bold text-gray-900">
               {pagination.total || 0}
@@ -242,6 +299,43 @@ export default function FormResponses() {
           </div>
         </div>
       </div>
+
+      {exportError && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+          {exportError}
+        </div>
+      )}
+
+      {/* View tabs */}
+      <div className="border-b border-gray-200">
+        <nav className="-mb-px flex gap-6" aria-label="Form yanıt görünümleri">
+          {[
+            { key: 'responses', label: 'Yanıtlar' },
+            { key: 'files', label: 'Dosyalar' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setView(tab.key)}
+              aria-current={view === tab.key ? 'page' : undefined}
+              className={clsx(
+                'border-b-2 px-1 py-2 text-sm font-medium',
+                view === tab.key
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      {view === 'files' && (
+        <FormFilesPanel formId={id} tenantId={activeTenantId} onOpenResponse={setSelectedResponseId} />
+      )}
+
+      {view === 'responses' && (<>
 
       {/* Filters */}
       <div className="bg-white rounded-lg border border-gray-200 p-4">
@@ -377,9 +471,15 @@ export default function FormResponses() {
                         <div className="max-w-xs truncate">
                           {Object.entries(response.data).slice(0, 2).map(([key, value]) => (
                             <div key={key} className="truncate">
-                              <span className="font-medium">{key}:</span> {String(value)}
+                              <span className="font-medium">{key}:</span> {formatPreviewValue(value)}
                             </div>
                           ))}
+                          {response.files?.length > 0 && (
+                            <div className="mt-1 inline-flex items-center gap-1 text-xs text-gray-500" title="Bu yanıtta dosya var">
+                              <PaperClipIcon className="h-3.5 w-3.5" />
+                              {response.files.length} dosya
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
@@ -501,11 +601,16 @@ export default function FormResponses() {
         </>
       )}
 
+      </>)}
+
       {/* Response Detail Modal */}
       {selectedResponseId && (
         <ResponseDetailModal
           response={responseDetail}
           form={formFromResponses || form} // Önce liste endpoint'inden gelen form'u kullan
+          formId={id}
+          canPublishFiles={canPublishFiles}
+          onFilesChanged={() => queryClient.invalidateQueries(['formResponse'])}
           isLoading={isResponseLoading}
           onClose={() => setSelectedResponseId(null)}
           onDelete={(responseId) => {

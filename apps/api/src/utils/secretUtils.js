@@ -50,7 +50,7 @@ function decryptSecret(value) {
     throw error;
   }
 
-  const [, ivB64, ciphertextB64, authTagB64] = value.split(':');
+  const [ivB64, ciphertextB64, authTagB64] = value.slice(ENCRYPTION_PREFIX.length + 1).split(':');
 
   const decipher = crypto.createDecipheriv(ALGORITHM, key, Buffer.from(ivB64, 'base64'));
   decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
