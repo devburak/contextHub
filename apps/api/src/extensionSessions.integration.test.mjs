@@ -390,7 +390,8 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
       await make('foreign', { tenantId: tenants[1]._id });
 
       const list = await get(token, '/menus?status=draft');
-      expect(list.json().menus).toEqual([{ id: String(main._id), name: 'main', slug: 'main', location: 'footer' }]);
+      expect(list.json().menus).toEqual([expect.objectContaining({ _id: String(main._id), name: 'main', slug: 'main', location: 'footer' })]);
+      expect(list.body).not.toContain('secret');
       expect((await get(token, '/menus', { method: 'POST', payload: { name: 'x', slug: 'x' } })).statusCode).toBe(403);
     });
 

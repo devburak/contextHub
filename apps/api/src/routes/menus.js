@@ -1,7 +1,7 @@
 const menuService = require('../services/menuService');
 const { tenantContext, authenticate, requirePermission } = require('../middleware/auth');
-const { rbac } = require('@contexthub/common');
 const { PUBLISHED_READ, readsPublishedOnly } = require('../lib/tokenUses');
+const { rbac } = require('@contexthub/common');
 
 const { MENUS_CREATE, MENUS_UPDATE, MENUS_DELETE } = rbac.PERMISSIONS;
 
@@ -12,6 +12,7 @@ const { MENUS_CREATE, MENUS_UPDATE, MENUS_DELETE } = rbac.PERMISSIONS;
  * - GET    /api/menus                  - List all menus
  * - GET    /api/menus/:id              - Get menu details
  * - GET    /api/menus/:id/tree         - Get menu as tree structure
+ * - GET    /api/menus/slug/:slug/tree  - Get active menu tree by slug
  * - POST   /api/menus                  - Create new menu
  * - PUT    /api/menus/:id              - Update menu
  * - DELETE /api/menus/:id              - Delete menu
@@ -37,23 +38,31 @@ module.exports = async function(fastify) {
    */
   fastify.get('/menus', {
     config: PUBLISHED_READ,
+    schema: {
+      tags: ['menus'],
+      summary: 'List menus available to the authenticated tenant',
+      description: 'Use status=active to discover menus that can be read through the public menu endpoints.',
+      querystring: {
+        type: 'object',
+        properties: {
+          status: { type: 'string' },
+          location: { type: 'string' },
+          search: { type: 'string' }
+        }
+      }
+    },
     preHandler: [tenantContext, authenticate]
   }, async (request, reply) => {
     try {
-      if (readsPublishedOnly(request)) {
-        const menus = await menuService.listMenuChoices(request.tenantId);
-        return reply.send({ success: true, menus, total: menus.length });
-      }
-
       const filters = {
-        status: request.query.status,
+        status: readsPublishedOnly(request) ? 'active' : request.query.status,
         location: request.query.location,
         search: request.query.search
       };
 
       const menus = await menuService.listMenus(request.tenantId, filters);
 
-      reply.send({
+      return reply.send({
         success: true,
         menus,
         total: menus.length
@@ -111,6 +120,28 @@ module.exports = async function(fastify) {
     }
   });
   
+  fastify.get('/menus/slug/:slug/tree', {
+    preHandler: [tenantContext, authenticate],
+    schema: {
+      tags: ['menus'],
+      summary: 'Get the active menu tree by slug for the authenticated tenant',
+      params: {
+        type: 'object',
+        properties: { slug: { type: 'string' } },
+        required: ['slug']
+      }
+    }
+  }, async (request, reply) => {
+    try {
+      const menu = await menuService.getMenuBySlug(request.tenantId, request.params.slug);
+      if (!menu) return reply.code(404).send({ error: 'Menu not found' });
+      return reply.send({ success: true, id: menu._id, slug: menu.slug, tree: menu.tree });
+    } catch (error) {
+      request.log.error(error);
+      return reply.code(500).send({ error: error.message });
+    }
+  });
+
   /**
    * Create new menu
    */
@@ -390,6 +421,16 @@ module.exports = async function(fastify) {
    * Get menu by location (public)
    */
   fastify.get('/public/menus/location/:location', {
+    schema: {
+      tags: ['menus'],
+      summary: 'Get the active public menu by location',
+      description: 'Published content and collection entry references include slug. Collection entry references also include collectionKey.',
+      params: {
+        type: 'object',
+        properties: { location: { type: 'string' } },
+        required: ['location']
+      }
+    },
     preHandler: [tenantContext]
   }, async (request, reply) => {
     try {
@@ -415,6 +456,16 @@ module.exports = async function(fastify) {
    * Get menu by slug (public)
    */
   fastify.get('/public/menus/slug/:slug', {
+    schema: {
+      tags: ['menus'],
+      summary: 'Get the active public menu by slug',
+      description: 'Published content and collection entry references include slug. Collection entry references also include collectionKey.',
+      params: {
+        type: 'object',
+        properties: { slug: { type: 'string' } },
+        required: ['slug']
+      }
+    },
     preHandler: [tenantContext]
   }, async (request, reply) => {
     try {

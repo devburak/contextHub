@@ -12,15 +12,17 @@ const TENANT = '64b000000000000000000001'
 const OTHER = '64b000000000000000000009'
 const MENU = '64b000000000000000000002'
 const ITEM = '64b000000000000000000003'
-let app, menu, role, saved
+let app, menu, role, saved, apiToken
 
 beforeEach(async () => {
   role = 'editor'
+  apiToken = undefined
   saved = []
   vi.spyOn(auth, 'tenantContext').mockImplementation(async (request) => { request.tenantId = TENANT })
   vi.spyOn(auth, 'authenticate').mockImplementation(async (request) => {
     request.user = { id: '64b000000000000000000005' }
     request.userRole = role
+    request.apiToken = apiToken
     request.userPermissions = rbac.DEFAULT_ROLES.find((item) => item.key === role).permissions
   })
   menuService.__setMenuEventDeps({ emitDomainEvent: async () => null, triggerWebhooksForTenant: () => {} })
@@ -90,5 +92,18 @@ describe('menu writes', () => {
     expect(Menu.prototype.deleteOne).not.toHaveBeenCalled()
     role = 'editor'
     expect((await app.inject({ method, url, payload })).statusCode).toBeLessThan(300)
+  })
+})
+
+describe('menu discovery', () => {
+  it('allows the published-read use and restricts managed site tokens to active menus', async () => {
+    apiToken = { uses: ['published:read'] }
+    const list = vi.spyOn(menuService, 'listMenus').mockResolvedValue([{ slug: 'main', status: 'active' }])
+
+    const response = await app.inject({ url: '/menus?status=draft' })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json().menus).toEqual([{ slug: 'main', status: 'active' }])
+    expect(list).toHaveBeenCalledWith(TENANT, expect.objectContaining({ status: 'active' }))
   })
 })

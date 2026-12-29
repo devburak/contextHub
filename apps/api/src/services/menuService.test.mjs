@@ -5,12 +5,12 @@ const mocks = {
   triggerWebhooksForTenant: vi.fn(),
 };
 
-let Menu;
+let Menu, Content, CollectionEntry, mongoose;
 let menuService;
 let setMenuEventDeps;
 
 beforeAll(async () => {
-  ({ Menu } = await import('@contexthub/common/src/models'));
+  ({ Menu, Content, CollectionEntry, mongoose } = (await import('@contexthub/common')).default);
   menuService = (await import('./menuService')).default;
   setMenuEventDeps = menuService.__setMenuEventDeps;
 });
@@ -86,5 +86,43 @@ describe('menuService webhook producers', () => {
       }
     );
     expect(mocks.triggerWebhooksForTenant).toHaveBeenCalledWith('tenant-1');
+  });
+});
+
+describe('public menu references', () => {
+  it('loads published targets in batches and expands flat and nested items', async () => {
+    const contentId = new mongoose.Types.ObjectId();
+    const entryId = new mongoose.Types.ObjectId();
+    const unavailable = new mongoose.Types.ObjectId();
+    const menu = new Menu({ tenantId: new mongoose.Types.ObjectId(), name: 'Links', slug: 'links', status: 'active' });
+    const post = menu.items.create({ title: 'Article', type: 'content', reference: { model: 'Content', id: contentId } });
+    menu.items.push(
+      post,
+      { title: 'Record', type: 'entry', parentId: post._id, reference: { model: 'CollectionEntry', id: entryId } },
+      { title: 'Draft', type: 'content', reference: { model: 'Content', id: unavailable } }
+    );
+    const find = (rows) => ({ select: () => ({ lean: async () => rows }) });
+    const menuFind = vi.spyOn(Menu, 'findOne').mockResolvedValue(menu);
+    const contentFind = vi.spyOn(Content, 'find').mockReturnValue(find([{ _id: contentId, slug: 'article' }]));
+    const entryFind = vi.spyOn(CollectionEntry, 'find').mockReturnValue(find([{ _id: entryId, collectionKey: 'rooms', slug: 'one' }]));
+
+    try {
+      const tenantId = String(menu.tenantId);
+      const result = await menuService.getMenuBySlug(tenantId, 'links');
+      expect(menuFind).toHaveBeenCalledWith({ tenantId, slug: 'links', status: 'active' });
+      expect(contentFind).toHaveBeenCalledExactlyOnceWith({
+        tenantId, status: 'published', _id: { $in: [String(contentId), String(unavailable)] }
+      });
+      expect(entryFind).toHaveBeenCalledExactlyOnceWith({
+        tenantId, status: 'published', _id: { $in: [String(entryId)] }
+      });
+      expect(result.items[0].reference).toMatchObject({ slug: 'article' });
+      expect(result.tree[0].children[0]).toMatchObject({
+        type: 'entry', reference: { collectionKey: 'rooms', slug: 'one' }
+      });
+      expect(result.items[2].reference).not.toHaveProperty('slug');
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

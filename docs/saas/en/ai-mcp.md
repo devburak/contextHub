@@ -37,6 +37,8 @@ https://mcp.ctxhub.net/docs/mcp
 
 If you run your own documentation server, validate slugs against the catalog, cap response sizes, apply rate limits, and keep the public documentation server read-only. For the content of your own site use the separate server that requires signing in: [Connect an assistant to your site](./connect-ai-assistants.md).
 
+The Sites drawing MCP exposes `get_content_manifest` for categories, forms, galleries, collections, campaigns and active menu metadata. In the tenant-scoped CtxHub MCP, `list_menus` can filter by status, `get_menu` accepts a menu ID or active slug, and `list_collection_entries` accepts `populate_media: true`. See the [API reference](./api-reference.md#collection-media-and-menu-links) for media and link fields.
+
 ## Evaluation
 
 Test authentication boundaries, `api.ctxhub.net` URL accuracy, tenant isolation, resource selection, managed/community distinctions, citations, prompt injection, and refusal behavior before release.

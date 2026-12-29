@@ -23,7 +23,7 @@ const MenuItemSchema = new mongoose.Schema({
   // Link Tipi
   type: {
     type: String,
-    enum: ['custom', 'page', 'category', 'content', 'form', 'external'],
+    enum: ['custom', 'page', 'category', 'content', 'entry', 'form', 'external'],
     default: 'custom'
   },
   
@@ -37,7 +37,7 @@ const MenuItemSchema = new mongoose.Schema({
   reference: {
     model: {
       type: String,
-      enum: ['Page', 'Category', 'Content', 'Form']
+      enum: ['Page', 'Category', 'Content', 'CollectionEntry', 'Form']
     },
     id: {
       type: mongoose.Schema.Types.ObjectId

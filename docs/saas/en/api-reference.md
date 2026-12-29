@@ -40,6 +40,14 @@ See [Authentication and tenancy](./authentication.md) for the complete boundary.
 
 The interactive contract is the authority for the complete route and schema list. These guides explain how to use those contracts safely.
 
+## Collection media and menu links
+
+Add `?populate=media` to `GET /api/public/collections/:key` or `GET /api/public/collections/:key/:slug` to read published entries and their assets in one response. The `media` object is keyed by collection field. Single-value fields contain an asset or `null`. Multi-value fields contain an array in the saved order, omitting unavailable assets. Asset properties include `_id`, `url`, `altText` and `variants` when present. IDs in `data` and `relations` keep their original shape. The authenticated entry list also accepts `populate=media`.
+
+Use `GET /api/menus?status=active` with a tenant API token to discover menu names, slugs, locations and item counts. Render by slug with `GET /api/public/menus/slug/:slug` or use `GET /api/public/menus/location/:location` for a configured slot. Both public endpoints return `items` and `tree`. For a published target, an item of type `content` has `reference.slug`. An item of type `entry` also has `reference.collectionKey`. An unresolved target has no slug. To add an entry link through the menu API, supply `type: "entry"` and `reference: {model: "CollectionEntry", id: "<entry id>"}`.
+
+Public GETs use a stable URL with the tenant selector. Content, menu, collection and media events invalidate the Gateway cache by tenant tag. The separate 60 requests/minute per tenant and IP limit applies to `POST /api/public/queries/run`.
+
 ## Response handling
 
 Successful list and detail shapes vary by resource. Check the Swagger schema before depending on a field, then normalize the response at your application boundary.

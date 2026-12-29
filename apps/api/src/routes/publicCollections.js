@@ -6,18 +6,25 @@ const {
   listEntries,
   findEntryBySlug,
   runCollectionQuery,
-  attachEnumLabels
+  attachEnumLabels,
+  attachPublicMedia
 } = require('../services/collectionEntryService');
 const {
   getCollectionType
 } = require('../services/collectionTypeService');
 const { extractTrustedClientIp } = require('../services/clientIp');
 const RedisRateLimitStore = require('../services/redisRateLimitStore');
-const edgeCachePurgeService = require('../services/edgeCachePurgeService');
 const {
   entryListQuerySchema,
   collectionQuerySchema
 } = require('../services/collectionValidation');
+
+const populateSchema = {
+  type: 'object',
+  properties: {
+    populate: { type: 'string', enum: ['media'], description: 'Resolve public media fields in entry.media.' }
+  }
+};
 
 const DEFAULT_CACHE_TTL_MS = 60 * 1000;
 const cacheStore = new Map();
@@ -41,6 +48,7 @@ const publicEntrySchema = {
     status: { type: 'string', enum: ['draft', 'published', 'archived'] },
     data: { type: 'object', additionalProperties: true },
     dataLabels: dataLabelsSchema,
+    media: { type: 'object', additionalProperties: true, description: 'Populated public assets by media field key. Returned only with populate=media.' },
     relations: { type: 'object', additionalProperties: true },
     indexed: { type: 'object', additionalProperties: true },
     createdAt: { type: 'string', format: 'date-time' },
@@ -149,16 +157,6 @@ function getFromCache(key) {
   return cached.value;
 }
 
-// These reads are cached in front of the API as well, and a change purges only
-// that copy. The one kept here would fill it with old data again.
-function getReadFromCache(key) {
-  return edgeCachePurgeService.isEnabled() ? null : getFromCache(key);
-}
-
-function setReadCache(key, value) {
-  if (!edgeCachePurgeService.isEnabled()) setCache(key, value);
-}
-
 function setCache(key, value, ttl = DEFAULT_CACHE_TTL_MS) {
   const now = Date.now();
   // Queries that are never repeated would otherwise stay in memory for good.
@@ -228,6 +226,7 @@ function sanitiseEntry(entry) {
     status: entry.status,
     data: entry.data,
     dataLabels: entry.dataLabels,
+    media: entry.media,
     relations: sanitiseRelations(entry.relations),
     indexed: entry.indexed,
     createdAt: entry.createdAt,
@@ -249,6 +248,7 @@ async function publicCollectionRoutes(fastify) {
       tags: ['collections'],
       summary: 'List public collection entries',
       description: 'Enum fields include dataLabels with locale maps when available.',
+      querystring: populateSchema,
       params: {
         type: 'object',
         properties: {
@@ -270,30 +270,14 @@ async function publicCollectionRoutes(fastify) {
       });
     }
 
-    const query = {
-      ...validation.data,
-      status: 'published'
-    };
-
-    const cacheKey = buildCacheKey([
-      request.tenantId,
-      request.params.key,
-      JSON.stringify(query)
-    ]);
-
-    const cached = getReadFromCache(cacheKey);
-    if (cached) {
-      return reply.send(cached);
-    }
+    const { populate, ...query } = validation.data;
 
     try {
-      // Ensure collection exists, mainly to trigger 404 when key is wrong
-      await getCollectionType({ tenantId: request.tenantId, key: request.params.key });
-
       const result = await listEntries({
         tenantId: request.tenantId,
         collectionKey: request.params.key,
-        query
+        query: { ...query, status: 'published' },
+        populateMedia: populate === 'media'
       });
 
       const response = {
@@ -301,7 +285,6 @@ async function publicCollectionRoutes(fastify) {
         pagination: result.pagination
       };
 
-      setReadCache(cacheKey, response);
       return reply.send(response);
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entries');
@@ -317,6 +300,7 @@ async function publicCollectionRoutes(fastify) {
       tags: ['collections'],
       summary: 'Get public collection entry by slug',
       description: 'Enum fields include dataLabels with locale maps when available.',
+      querystring: populateSchema,
       params: {
         type: 'object',
         properties: {
@@ -335,17 +319,6 @@ async function publicCollectionRoutes(fastify) {
       }
     }
   }, async (request, reply) => {
-    const cacheKey = buildCacheKey([
-      request.tenantId,
-      request.params.key,
-      request.params.slug
-    ]);
-
-    const cached = getReadFromCache(cacheKey);
-    if (cached) {
-      return reply.send(cached);
-    }
-
     try {
       const collectionType = await getCollectionType({ tenantId: request.tenantId, key: request.params.key });
       const entry = await findEntryBySlug({
@@ -359,10 +332,11 @@ async function publicCollectionRoutes(fastify) {
         return reply.code(404).send({ error: 'EntryNotFound', message: 'Entry not found' });
       }
 
-      const [entryWithLabels] = attachEnumLabels({ items: [entry], collectionType });
-      const response = { entry: sanitiseEntry(entryWithLabels) };
-      setReadCache(cacheKey, response);
-      return reply.send(response);
+      const items = attachEnumLabels({ items: [entry], collectionType });
+      const [result] = request.query.populate === 'media'
+        ? await attachPublicMedia({ tenantId: request.tenantId, items, collectionType })
+        : items;
+      return reply.send({ entry: sanitiseEntry(result) });
     } catch (error) {
       request.log.error({ err: error }, 'Failed to fetch public entry');
       if (error.code === 'CollectionTypeNotFound') {

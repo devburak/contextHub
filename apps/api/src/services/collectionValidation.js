@@ -114,6 +114,7 @@ const entryListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(20),
   status: z.enum(['draft', 'published', 'archived']).optional(),
   sort: z.string().optional(),
+  populate: z.literal('media').optional(),
   q: z.string().optional(),
   filter: entryFilterQuerySchema
 });
