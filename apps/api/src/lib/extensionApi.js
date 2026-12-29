@@ -223,6 +223,7 @@ function createExtensionApi(options) {
   // Only the API process serves sessions and what depends on them.
   if (options.sessions) extension.sessions = options.sessions;
   if (options.siteTokens) extension.siteTokens = options.siteTokens;
+  if (options.menus) extension.menus = options.menus;
   if (secretsApi) {
     extension.secrets = secretsApi;
     extension.googleOAuth = Object.freeze(require('../services/googleOAuth'));

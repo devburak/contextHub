@@ -1,6 +1,7 @@
 const { Menu, Content, CollectionEntry } = require('@contexthub/common/src/models');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { slugify } = require('./categoryService');
 
 const menuEventDeps = {
   emitDomainEvent,
@@ -216,6 +217,17 @@ class MenuService {
     return menu;
   }
   
+  /**
+   * Slug vermeden menü oluştur: adından türetilir, doluysa sayı eklenir
+   */
+  async createMenuWithFreeSlug(tenantId, menuData, userId) {
+    const base = slugify(menuData.name) || 'menu';
+    const taken = new Set((await Menu.find({ tenantId, slug: new RegExp(`^${base}(-\\d+)?$`) }).select('slug')).map(({ slug }) => slug));
+    let slug = base;
+    for (let number = 2; taken.has(slug); number++) slug = `${base}-${number}`;
+    return this.createMenu(tenantId, { ...menuData, slug }, userId);
+  }
+
   /**
    * Menu'yu güncelle
    */

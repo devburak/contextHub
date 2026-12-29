@@ -126,3 +126,16 @@ describe('public menu references', () => {
     }
   });
 });
+
+describe('createMenuWithFreeSlug', () => {
+  it('derives the slug from the name and skips the taken ones', async () => {
+    vi.restoreAllMocks();
+    const create = vi.spyOn(menuService, 'createMenu').mockResolvedValue({});
+    const find = vi.spyOn(Menu, 'find').mockReturnValue({ select: async () => [{ slug: 'ust-menu' }, { slug: 'ust-menu-2' }] });
+    await menuService.createMenuWithFreeSlug('tenant-1', { name: 'Üst Menü' }, 'user-1');
+    expect(create).toHaveBeenCalledWith('tenant-1', { name: 'Üst Menü', slug: 'ust-menu-3' }, 'user-1');
+    find.mockReturnValue({ select: async () => [] });
+    await menuService.createMenuWithFreeSlug('tenant-1', { name: '★' }, 'user-1');
+    expect(create).toHaveBeenLastCalledWith('tenant-1', { name: '★', slug: 'menu' }, 'user-1');
+  });
+});
