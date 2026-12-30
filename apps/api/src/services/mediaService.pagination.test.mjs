@@ -67,6 +67,26 @@ describe('media search', () => {
   })
 })
 
+describe('public animations', () => {
+  it('requires an active public Lottie in the same tenant before paginating and returns only display fields', async () => {
+    const row = {
+      _id: 'lottie-id', url: 'https://media.example.test/motion.json', originalName: 'Hareket',
+      size: 100, mimeType: 'application/json', key: 'private-storage-key', metadata: { lottie: true },
+    }
+    const query = mockFind([row])
+    const result = await mediaService.listPublicAnimations({ tenantId: 'tenant-1', search: 'Hareket', pagination: { page: 2, limit: 1 } })
+
+    expect(Media.find).toHaveBeenCalledWith({
+      tenantId: 'tenant-1', status: 'active', isPublic: true,
+      'metadata.lottie': true, size: { $gt: 0, $lte: 512 * 1024 }, $or: expect.any(Array),
+    })
+    expect(query.skip).toHaveBeenCalledWith(1)
+    expect(result.items).toEqual([{
+      _id: row._id, url: row.url, originalName: row.originalName, size: row.size, mimeType: 'application/lottie+json',
+    }])
+  })
+})
+
 describe('missing-only media restore', () => {
   it('uses a conditional write and preserves an existing object', async () => {
     const { Tenant } = require('@contexthub/common')

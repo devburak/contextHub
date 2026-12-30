@@ -31,6 +31,28 @@ function notifyMediaChanged(tenantId, mediaIds) {
 }
 
 const MAX_UPLOAD_BYTES = Number(process.env.R2_UPLOAD_MAX_MB || 100) * 1024 * 1024
+const MAX_LOTTIE_BYTES = 512 * 1024
+const LOTTIE_CANDIDATE_MIME = /^application\/(?:lottie\+json|vnd\.lottie\+json|json)(?:;|$)/i
+
+function lottieDimensions(buffer, mimeType, fileName) {
+  const jsonFile = mimeType === 'application/octet-stream' && /\.json$/i.test(fileName)
+  if (buffer.length > MAX_LOTTIE_BYTES || (!jsonFile && !LOTTIE_CANDIDATE_MIME.test(mimeType))) return null
+
+  try {
+    const { v, fr, ip, op, w, h, layers } = JSON.parse(buffer.toString('utf8'))
+    if (typeof v === 'string' && v.trim() && v.length <= 32 &&
+      Number.isFinite(fr) && fr > 0 && fr <= 240 &&
+      Number.isFinite(ip) && ip >= 0 && Number.isFinite(op) && op > ip &&
+      Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 &&
+      Array.isArray(layers) && layers.length > 0) {
+      return { width: w, height: h }
+    }
+  } catch {
+    // Ordinary files may have a JSON extension or content type.
+  }
+  return null
+}
+
 const PUBLIC_DOMAIN = (process.env.R2_PUBLIC_DOMAIN || '').replace(/\/$/, '')
 const BUCKET = process.env.R2_BUCKET
 const RAW_ENDPOINT = process.env.R2_S3_ENDPOINT
@@ -821,9 +843,10 @@ async function completeUpload({
   const buffer = await streamToBuffer(object.Body)
 
   const checksum = crypto.createHash('md5').update(buffer).digest('hex')
+  const lottie = lottieDimensions(buffer, mimeType, fileName)
 
-  let width = null
-  let height = null
+  let width = lottie?.width ?? null
+  let height = lottie?.height ?? null
   const variants = []
 
   if (mimeType.startsWith('image/')) {
@@ -916,6 +939,7 @@ async function completeUpload({
       storageClass: head.StorageClass || 'STANDARD',
       lastModified: head.LastModified,
       source: 'direct-upload',
+      ...(lottie ? { lottie: true } : {}),
     },
     createdBy: userId,
     updatedBy: userId,
@@ -1248,6 +1272,7 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
     tags = [],
     status = 'active',
     publicOnly = false,
+    publicAnimations = false,
   } = filters
 
   const page = Math.max(Number(pagination.page || 1), 1)
@@ -1263,6 +1288,11 @@ async function listMedia({ tenantId, filters = {}, pagination = {} }) {
   }
   if (publicOnly) {
     query.isPublic = { $ne: false }
+  }
+  if (publicAnimations) {
+    query.isPublic = true
+    query['metadata.lottie'] = true
+    query.size = { $gt: 0, $lte: MAX_LOTTIE_BYTES }
   }
   if (Array.isArray(tags) && tags.length) {
     query.tags = { $all: tags.map((tag) => tag.toLowerCase()) }
@@ -1319,6 +1349,20 @@ async function listPublicImages({ tenantId, search, pagination }) {
       variants: variants.map((variant) => ({
         name: variant.name, url: variant.url, width: variant.width, height: variant.height,
       })),
+    })),
+  }
+}
+
+async function listPublicAnimations({ tenantId, search, pagination }) {
+  const { items, ...rest } = await listMedia({
+    tenantId,
+    filters: { search, publicAnimations: true },
+    pagination,
+  })
+  return {
+    ...rest,
+    items: items.map(({ _id, url, thumbnailUrl, originalName, altText, width, height, size }) => ({
+      _id, url, thumbnailUrl, originalName, altText, width, height, size, mimeType: 'application/lottie+json',
     })),
   }
 }
@@ -1579,6 +1623,7 @@ module.exports = {
   createExternalMedia,
   listMedia,
   listPublicImages,
+  listPublicAnimations,
   updateMediaMetadata,
   deleteMedia,
   bulkDeleteMedia,

@@ -18,6 +18,32 @@ const quotaAlerts = require('./quotaAlertService')
 afterEach(() => vi.restoreAllMocks())
 afterAll(() => vi.unstubAllEnvs())
 
+it.each([
+  ['application/json', { v: '5.12.2', fr: 30, ip: 0, op: 60, w: 640, h: 480, layers: [{ ty: 4 }] }, true],
+  ['application/lottie+json', { title: 'ordinary JSON' }, false],
+  ['application/json', { title: 'ordinary JSON' }, false],
+])('classifies Lottie from upload content (%s, %#)', async (mimeType, json, isLottie) => {
+  const mediaService = require('./mediaService')
+  const source = Buffer.from(JSON.stringify(json))
+  vi.spyOn(Tenant, 'findById').mockResolvedValue({ slug: 'arts' })
+  vi.spyOn(Media, 'create').mockImplementation(async (media) => ({ toObject: () => media }))
+  vi.spyOn(limitChecker, 'checkStorageLimit').mockResolvedValue({ allowed: true })
+  vi.spyOn(limitChecker, 'updateStorageUsageCache').mockResolvedValue()
+  vi.spyOn(quotaAlerts, 'recordThresholds').mockResolvedValue()
+  vi.spyOn(S3Client.prototype, 'send').mockImplementation(async (command) => {
+    if (command instanceof HeadObjectCommand) return { ContentLength: source.length, ContentType: mimeType }
+    if (command instanceof GetObjectCommand) return { Body: Readable.from([source]) }
+    throw new Error(`Unexpected storage operation: ${command.constructor.name}`)
+  })
+
+  const media = await mediaService.completeUpload({ tenantId: 'tenant-id', key: 'arts/2026/12/motion.json' })
+  if (isLottie) {
+    expect(media).toMatchObject({ width: 640, height: 480, metadata: { lottie: true } })
+  } else {
+    expect(media.metadata).not.toHaveProperty('lottie')
+  }
+})
+
 describe.each([
   { configName: 'default presets', config: '', thumbnailHeight: 150 },
   {

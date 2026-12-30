@@ -264,6 +264,29 @@ async function mediaRoutes(fastify) {
     }
   })
 
+  fastify.get('/media/animations', {
+    config: { tokenUse: LIST_IMAGES },
+    preHandler: [authenticate, requireAuthorOrWebsite],
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          search: { type: 'string' },
+          page: { type: 'integer', minimum: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+        },
+      },
+    },
+  }, async function listAnimationsHandler(request, reply) {
+    const { search, page, limit } = request.query
+    const result = await mediaService.listPublicAnimations({
+      tenantId: request.tenantId,
+      search,
+      pagination: { page, limit },
+    })
+    return reply.send(result)
+  })
+
   fastify.patch('/media/:id', {
     preHandler: [authenticate, requireAuthor],
     schema: {
