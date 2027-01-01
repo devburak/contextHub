@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const contentMarkdown = require('./contentMarkdown/queue');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { containsText } = require('../lib/searchPattern');
 
 const ObjectId = mongoose.Types.ObjectId;
 
@@ -131,7 +132,7 @@ class GalleryService {
     if (status) query.status = status;
 
     if (search) {
-      query.title = { $regex: search.trim(), $options: 'i' };
+      query.title = containsText(search.trim());
     }
 
     if (contentId && ObjectId.isValid(contentId)) {

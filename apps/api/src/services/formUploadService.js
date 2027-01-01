@@ -14,6 +14,7 @@ const entitlement = require('./formUploadEntitlement');
 const turnstileService = require('./turnstileService');
 const tenantSettingsService = require('./tenantSettingsService');
 const limitCheckerService = require('./limitCheckerService');
+const { containsText } = require('../lib/searchPattern');
 
 // Upper bound on presign calls in one session, including rejected and discarded
 // uploads, so a single Turnstile pass cannot be turned into unlimited writes.
@@ -753,10 +754,6 @@ function toObjectId(value) {
   return new mongoose.Types.ObjectId(text);
 }
 
-function escapeRegex(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function extensionsOfCategory(category) {
   return policy.ALLOWED_EXTENSIONS.filter((ext) => policy.ALLOWED_TYPES[ext].category === category);
 }
@@ -780,7 +777,7 @@ async function listFormFiles({ tenantId, formId, filters = {}, pagination = {} }
   }
   const search = String(filters.search || '').trim().slice(0, 100);
   if (search) {
-    query.originalName = { $regex: escapeRegex(search), $options: 'i' };
+    query.originalName = containsText(search);
   }
 
   const page = Math.max(1, Number.parseInt(pagination.page, 10) || 1);

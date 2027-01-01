@@ -5,6 +5,7 @@ const {
 } = require('./collectionTypeService');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { containsText } = require('../lib/searchPattern');
 const { sanitizeHtmlContent } = require('../utils/htmlSanitizer');
 const { assertDraftWrite } = require('../lib/publishPermission');
 
@@ -697,6 +698,7 @@ async function listEntries({ tenantId, collectionKey, query, populateMedia = fal
   }
 
   if (q) {
+    const searchPattern = containsText(q);
     // indexed.title varsa onu kullan, yoksa tüm string/text field'larında ara
     const stringFields = (collectionType.fields || [])
       .filter(f => ['string', 'text'].includes(f.type))
@@ -704,18 +706,18 @@ async function listEntries({ tenantId, collectionKey, query, populateMedia = fal
     
     if (stringFields.length > 0) {
       const searchConditions = [
-        { 'indexed.title': { $regex: q, $options: 'i' } }
+        { 'indexed.title': searchPattern }
       ];
       
       // Her string field için de arama yap
       stringFields.forEach(fieldKey => {
-        searchConditions.push({ [`data.${fieldKey}`]: { $regex: q, $options: 'i' } });
+        searchConditions.push({ [`data.${fieldKey}`]: searchPattern });
       });
       
       criteria.$or = searchConditions;
     } else {
       // String field yoksa sadece indexed.title'da ara
-      criteria['indexed.title'] = { $regex: q, $options: 'i' };
+      criteria['indexed.title'] = searchPattern;
     }
   }
 
@@ -921,8 +923,6 @@ function serializeEntry(doc) {
   };
 }
 
-const escapeRegExp = (value = '') => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 function normaliseComparisonValue(field, operator, rawValue) {
   if (rawValue === undefined || rawValue === null) {
     return rawValue;
@@ -1005,7 +1005,7 @@ function buildMongoCondition(fieldMeta, operator, rawValue) {
       if (typeof rawValue !== 'string') {
         throw new Error('LIKE operatörü için metin değeri gerekli');
       }
-      return { $regex: new RegExp(escapeRegExp(rawValue), 'i') };
+      return containsText(rawValue);
     }
     default:
       throw new Error(`Desteklenmeyen operatör: ${operator}`);
