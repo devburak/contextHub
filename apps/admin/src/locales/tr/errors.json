@@ -66,6 +66,8 @@
   "errors.HalfDaySyncFailed": "Yarım günlük senkronizasyon tamamlanamadı.",
   "errors.InsufficientPermissions": "Bu işlem için yeterli yetkiniz yok.",
   "errors.PublishPermissionRequired": "Bu API token'ı yalnız taslak hazırlayabilir. Bu işlem için yayınlama yetkisi gerekir.",
+  "errors.ApiTokenNotActivated": "Token etkinleştirilemediği için oluşturulmadı. Lütfen biraz sonra yeniden deneyin.",
+  "errors.ApiTokenUpdateNotActive": "Değişiklikler kaydedildi ama henüz her yerde geçerli değil. Lütfen biraz sonra yeniden kaydedin.",
   "errors.InternalServerError": "Beklenmeyen bir sunucu hatası oluştu.",
   "errors.InvalidApiKey": "API anahtarı geçersiz.",
   "errors.InvalidData": "Gönderilen veri geçersiz.",
