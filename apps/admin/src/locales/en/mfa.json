@@ -14,7 +14,6 @@
   "mfa.optional_help": "Add extra protection to your account. Setup is optional; your current sign-in continues until setup is complete. Add both methods and choose one when signing in.",
   "mfa.loading": "Loading…",
   "mfa.retry": "Try again",
-  "mfa.enabled": "Enabled: {{methods}}",
   "mfa.disabled": "Two-step verification is not enabled yet.",
   "mfa.save_codes": "Save your recovery codes somewhere safe",
   "mfa.codes_help": "These codes are shown only now. Each code works once. Generating new codes invalidates the previous codes. Completing setup signs out your other devices.",
@@ -51,5 +50,8 @@
   "mfa.error.MfaUnavailable": "This method is currently unavailable. Use a recovery code or try again later.",
   "mfa.error.MfaEmailUnavailable": "We could not send the email. Try again later or use another method.",
   "mfa.error.MfaAlreadyEnabled": "This method is already enabled. Refresh your settings.",
-  "mfa.error.MfaMethodUnavailable": "This verification method is not available for your account."
+  "mfa.error.MfaMethodUnavailable": "This verification method is not available for your account.",
+  "mfa.status_on": "On",
+  "mfa.status_off": "Off",
+  "mfa.active_methods": "Active verification methods"
 }
