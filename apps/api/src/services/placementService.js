@@ -1,6 +1,7 @@
 const { PlacementDefinition, PlacementEvent } = require('@contexthub/common');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { containsText } = require('../lib/searchPattern');
 
 /**
  * Placement CRUD Service
@@ -231,10 +232,11 @@ async function listPlacements({
   }
 
   if (search) {
+    const searchPattern = containsText(search);
     query.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { slug: { $regex: search, $options: 'i' } },
-      { description: { $regex: search, $options: 'i' } }
+      { name: searchPattern },
+      { slug: searchPattern },
+      { description: searchPattern }
     ];
   }
 

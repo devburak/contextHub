@@ -352,4 +352,45 @@ describe('edgeGatewaySyncService', () => {
       }
     );
   });
+
+  describe('token write failures', () => {
+    const answer = (status) => ({ ok: status < 400, status, text: async () => '', json: async () => ({ success: true }) });
+    const write = () => edgeGatewaySyncService.syncApiTokenConfig({
+      tenant: { _id: 'tenant-object-id', status: 'active' },
+      apiToken: { _id: 'token-id', tenantId: 'tenant-object-id', hash: 'token-sha256-hash' },
+    });
+
+    beforeEach(() => {
+      Object.assign(process.env, {
+        CF_EDGE_GATEWAY_ENABLED: 'true', CF_ACCOUNT_ID: 'account-id', CF_KV_NAMESPACE_ID: 'namespace-id', CF_API_TOKEN: 'cf-token',
+      });
+      vi.spyOn(TenantSettings, 'findOne').mockReturnValue({ lean: () => Promise.resolve(null) });
+      mockNoVerifiedDomains();
+    });
+
+    it('repeats a write after a passing failure', async () => {
+      globalThis.fetch = vi.fn()
+        .mockRejectedValueOnce(new TypeError('fetch failed'))
+        .mockResolvedValueOnce(answer(503))
+        .mockResolvedValue(answer(200));
+      const result = write();
+      await vi.runAllTimersAsync();
+      await expect(result).resolves.toMatchObject({ skipped: false });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('gives up after three attempts', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(answer(429));
+      const result = expect(write()).rejects.toThrow('429');
+      await vi.runAllTimersAsync();
+      await result;
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not repeat a refused write', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(answer(403));
+      await expect(write()).rejects.toThrow('403');
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+  });
 });
