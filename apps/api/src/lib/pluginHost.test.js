@@ -127,7 +127,7 @@ describe('plugin host', () => {
       code: 'PLUGIN_API_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ adminApiRevision: 4 }), {
+      validatePluginManifest(validManifest({ adminApiRevision: 5 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({

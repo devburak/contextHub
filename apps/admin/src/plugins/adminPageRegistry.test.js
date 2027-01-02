@@ -29,6 +29,14 @@ describe('admin plugin page registry', () => {
     ])
   })
 
+  it('validates profile tabs', () => {
+    const tab = { id: 'extra', label: () => 'Extra', load: async () => null, Content: () => null }
+    expect(validateAdminPluginContributions({ profileTabs: [tab] }).profileTabs[0]).toMatchObject({ id: 'extra', Summary: null, order: 100 })
+    expect(validateAdminPluginContributions([]).profileTabs).toEqual([])
+    expect(() => validateAdminPluginContributions({ profileTabs: [{ ...tab, id: 'security' }] })).toThrow(/collision/)
+    expect(() => validateAdminPluginContributions({ profileTabs: [{ ...tab, load: undefined }] })).toThrow(/load/)
+  })
+
   it('normalizes tenant tabs and content extension slots', () => {
     const contributions = validateAdminPluginContributions({
       pages: [{

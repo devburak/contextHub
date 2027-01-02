@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiClient } from '../../lib/api.js'
@@ -14,17 +14,31 @@ import ChangeEmailModal from '../../components/ChangeEmailModal.jsx'
 import DeleteAccountModal from '../../components/DeleteAccountModal.jsx'
 import LanguageSwitcher from '../../components/LanguageSwitcher.jsx'
 import GoogleIcon from '../../components/GoogleIcon.jsx'
-import { Dialog } from '@headlessui/react'
-import { InformationCircleIcon } from '@heroicons/react/24/outline'
+import { Tab } from '@headlessui/react'
+import { BuildingOffice2Icon, ShieldCheckIcon, UserIcon } from '@heroicons/react/24/outline'
+import {
+  BADGE, DANGER_BUTTON, DANGER_OUTLINE_BUTTON, INPUT, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON,
+  ProfileCard, ProfileDialog
+} from '../../components/profile/ProfileUi.jsx'
+import { adminPluginProfileTabs } from '../../plugins/registry.jsx'
 import { PASSWORD_MIN_LENGTH } from '../../lib/passwordPolicy.js'
+
+const VISIBLE_PERMISSIONS = 8
+
+// #two-factor, paneldeki 2FA hatırlatmasının bağlantısıdır; Güvenlik sekmesini açar.
+// Dış sayfadan dönüşler sekmeyi ?tab= ile seçer; sonraki seçimler # ile tutulur.
+function selectedTabIndex(tabs, { hash, search }) {
+  const id = hash.replace('#', '') || new URLSearchParams(search).get('tab')
+  return Math.max(0, tabs.findIndex((tab) => tab.id === (id === 'two-factor' ? 'security' : id)))
+}
 
 export default function Profile() {
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const describeError = useApiError()
-  const { user, updateUserProfile, roleMeta, permissions, logout, logoutAll, memberships } = useAuth()
+  const { user, updateUserProfile, roleMeta, permissions, logout, logoutAll, memberships, activeMembership, activeTenantId } = useAuth()
   const location = useLocation()
   const [googleEnabled, setGoogleEnabled] = useState(false)
   const [googleLinked, setGoogleLinked] = useState(null)
@@ -73,19 +87,13 @@ export default function Profile() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [isChangingPassword, setIsChangingPassword] = useState(false)
   const [isLoggingOutAll, setIsLoggingOutAll] = useState(false)
+  const [showLogoutAllModal, setShowLogoutAllModal] = useState(false)
+  const [showAllPermissions, setShowAllPermissions] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ['currentUser'],
     queryFn: userAPI.getCurrentUser
   })
-
-  // Debug için
-  useEffect(() => {
-    if (data) {
-      console.log('Profile data:', data)
-      console.log('All memberships:', data.allMemberships)
-    }
-  }, [data])
 
   useEffect(() => {
     const params = new URLSearchParams(location.search)
@@ -95,6 +103,24 @@ export default function Profile() {
       setShowChangePasswordModal(true)
     }
   }, [location.search, user?.mustChangePassword])
+
+  const pluginTabQueries = useQueries({
+    queries: adminPluginProfileTabs.map((tab) => ({
+      queryKey: ['profile-tab', tab.id, user?.id],
+      queryFn: async () => (await tab.load()) ?? null,
+      enabled: Boolean(user?.id),
+      retry: false
+    }))
+  })
+  const pluginTabs = adminPluginProfileTabs
+    .map((tab, index) => ({ ...tab, name: tab.label(i18n.language), data: pluginTabQueries[index].data, reload: pluginTabQueries[index].refetch }))
+    .filter((tab) => tab.data != null)
+  const tabs = [
+    { id: 'general', name: t('profile.tab_general'), Icon: UserIcon },
+    { id: 'security', name: t('profile.security'), Icon: ShieldCheckIcon },
+    ...pluginTabs,
+    { id: 'memberships', name: t('profile.memberships'), Icon: BuildingOffice2Icon }
+  ]
 
   const profile = data?.user
   const currentMembership = data?.currentMembership
@@ -309,10 +335,6 @@ export default function Profile() {
   }
 
   const handleLogoutAll = async () => {
-    if (!window.confirm(t('profile.logout_all_confirm'))) {
-      return
-    }
-
     setIsLoggingOutAll(true)
     try {
       await logoutAll()
@@ -320,545 +342,351 @@ export default function Profile() {
     } catch (error) {
       toast.error(describeError(error, 'profile.logout_all_error'))
       setIsLoggingOutAll(false)
+      setShowLogoutAllModal(false)
     }
   }
 
-  const renderPermissions = (list = []) => {
-    if (!list.length) {
-      return <p className="text-sm text-gray-500">{t('profile.no_permissions')}</p>
-    }
-
-    return (
-      <div className="flex flex-wrap gap-2">
-
-        {list.map((permission, index) => (
-          <span
-            key={`${permission}-${index}`}
-            className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
-          >
-            {PERMISSION_LABELS[permission] || permission}
-          </span>
-        ))}
-      </div>
-    )
+  const closeGoogleUnlink = () => {
+    setShowGoogleUnlink(false)
+    setGooglePassword('')
   }
+
+  // Sekme adreste yalnız # ile tutulur: sorgu değişirse zorunlu şifre penceresi yeniden açılır.
+  const selectTab = (index) => {
+    navigate({ search: location.search, hash: tabs[index].id }, { replace: true })
+    if (window.scrollY > 0) window.scrollTo({ top: 0 })
+  }
+
+  const query = new URLSearchParams(location.search)
+  const person = profile || user || {}
+  const fullName = [person.firstName, person.lastName].filter(Boolean).join(' ')
+  const initials = [person.firstName, person.lastName].map((part) => part?.trim()?.[0] || '').join('').toLocaleUpperCase()
+  const allMemberships = data?.allMemberships || []
+  const roleLabel = (membership) => membership.role === 'owner'
+    ? t('role.owner')
+    : membership.roleMeta?.name || membership.role
+  const ownsTenant = (memberships || []).some((membership) => membership.role === 'owner')
+  const permissionList = permissions || currentMembership?.permissions || []
+  const visiblePermissions = showAllPermissions ? permissionList : permissionList.slice(0, VISIBLE_PERMISSIONS)
+  const hiddenPermissionCount = permissionList.length - VISIBLE_PERMISSIONS
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8">
-      <Dialog open={showGoogleUnlink} onClose={() => { if (!googleUnlinkBusy) { setShowGoogleUnlink(false); setGooglePassword('') } }} className="relative z-50">
-        <div className="fixed inset-0 bg-black/30" aria-hidden="true" />
-        <div className="fixed inset-0 flex items-center justify-center p-4">
-          <Dialog.Panel className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <Dialog.Title className="text-lg font-semibold text-gray-900">{t('auth.google_unlink')}</Dialog.Title>
-            <Dialog.Description className="mt-2 text-sm text-gray-600">{t('auth.google_unlink_description')}</Dialog.Description>
-            <form onSubmit={unlinkGoogle} className="mt-4 space-y-4">
-              <label className="block text-sm font-medium text-gray-700" htmlFor="google-unlink-password">{t('profile.current_password')}</label>
-              <input id="google-unlink-password" type="password" autoComplete="current-password" required value={googlePassword} onChange={event => setGooglePassword(event.target.value)}
-                className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-blue-500" />
-              <div className="flex justify-end gap-3">
-                <button type="button" disabled={googleUnlinkBusy} onClick={() => { setShowGoogleUnlink(false); setGooglePassword('') }} className="rounded-md border border-gray-300 px-3 py-2 text-sm">{t('common.cancel')}</button>
-                <button type="submit" disabled={googleUnlinkBusy} className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">{t('auth.google_unlink')}</button>
+    <div className="-mx-4 first:-mt-10 sm:-mx-6 lg:-mx-8">
+      <Tab.Group selectedIndex={selectedTabIndex(tabs, location)} onChange={selectTab}>
+        <header className="sticky top-16 z-30 border-b border-gray-200 bg-white">
+          <div className="mx-auto max-w-5xl px-4 pt-3.5 sm:px-6">
+            <div className="flex items-center gap-3 pb-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-blue-100 text-sm font-bold text-blue-700" aria-hidden="true">
+                {initials || <UserIcon className="h-5 w-5" />}
               </div>
-            </form>
-          </Dialog.Panel>
-        </div>
-      </Dialog>
-      <div className="max-w-4xl">
-        <div className="border-b border-gray-200 pb-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="text-2xl font-semibold text-gray-900">{t('profile.title')}</h1>
-            {googleEnabled && <div className="flex items-center gap-2">
-              {googleLinked ? <button type="button" onClick={() => { setGooglePassword(''); setShowGoogleUnlink(true) }}
-                className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
-                <GoogleIcon />{t('auth.google_unlink')}
-              </button> : <a className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-900 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-                href={`${apiClient.defaults.baseURL}/auth/google/start?mode=link`}>
-                <GoogleIcon />
-                {t('auth.google_link')}
-              </a>}
-              <span className="group relative inline-flex">
-                <button type="button" aria-label={t('auth.google_link_info')} aria-describedby="google-link-info"
-                  className="rounded-full p-1 text-gray-500 hover:text-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                  <InformationCircleIcon aria-hidden="true" className="h-5 w-5" />
-                </button>
-                <span id="google-link-info" role="tooltip" className="invisible absolute right-0 top-full z-10 mt-2 w-64 rounded-md bg-gray-900 px-3 py-2 text-sm text-white shadow-lg group-hover:visible group-focus-within:visible">
-                  {t('auth.google_link_info')}
-                </span>
-              </span>
-            </div>}
-          </div>
-          <p className="mt-1 text-sm text-gray-500">{t('profile.description')}</p>
-          {new URLSearchParams(location.search).get('google') === 'linked' && <p role="status" className="mt-3 text-sm text-green-700">{t('auth.google_linked')}</p>}
-          {new URLSearchParams(location.search).get('googleError') && <p role="alert" className="mt-3 text-sm text-red-700">{t('auth.google_failed')}</p>}
-        </div>
-
-        <div className="mt-8 grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2">
-            <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.personal_info')}</h2>
-              </div>
-
-              {isLoading ? (
-                <div className="p-6 text-sm text-gray-500">{t('common.loading')}</div>
-              ) : (
-                <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 p-6">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700">{t('profile.first_name')}</label>
-                      <input
-                        type="text"
-                        {...register('firstName', { required: true })}
-                        className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700">{t('profile.last_name')}</label>
-                      <input
-                        type="text"
-                        {...register('lastName', { required: true })}
-                        className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="profile-email" className="block text-sm font-medium text-gray-700">{t('profile.email')}</label>
-                    <div className="mt-1 flex gap-2">
-                      <input
-                        id="profile-email"
-                        type="email"
-                        readOnly
-                        value={profile?.email || ''}
-                        className="block w-full rounded-md border border-gray-300 bg-gray-50 px-3 py-2 text-gray-600 shadow-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowEmailModal(true)}
-                        className="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                      >
-                        {t('profile.email_change')}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-3 border-t border-gray-100 pt-4">
-                    <button
-                      type="submit"
-                      disabled={formState.isSubmitting || !formState.isDirty}
-                      className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-                    >
-                      {formState.isSubmitting ? t('profile.saving') : t('common.save_changes')}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-
-            {/* Şifre Değiştir Bölümü */}
-            <div className="mt-6 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.change_password')}</h2>
-              </div>
-              <div className="p-6">
-                <p className="text-sm text-gray-600">
-                  {t('profile.change_password_description')}
-                </p>
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={() => setShowChangePasswordModal(true)}
-                    className="inline-flex items-center rounded-md bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
-                  >
-                    <svg className="-ml-0.5 mr-1.5 h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                    </svg>
-                    {t('profile.change_password')}
-                  </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-base font-bold leading-tight text-gray-900">{fullName || t('profile.title')}</h1>
+                  {activeMembership && (
+                    <span className={`${BADGE} hidden border border-gray-200 bg-gray-50 text-gray-600 sm:inline-flex`}>
+                      {activeMembership.tenant?.name || t('profile.tenant_fallback')} · {roleLabel(activeMembership)}
+                    </span>
+                  )}
                 </div>
+                <p className="mt-0.5 truncate text-sm text-gray-500">{person.email}</p>
               </div>
-            </div>
-
-            <div className="mt-6 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.active_sessions')}</h2>
-              </div>
-              <div className="p-6">
-                <p className="text-sm text-gray-600">
-                  {t('profile.active_sessions_description')}
-                </p>
+              {pluginTabs.filter((tab) => tab.Summary).map(({ id, name, Summary, data: tabData }) => (
                 <button
+                  key={id}
                   type="button"
-                  onClick={handleLogoutAll}
-                  disabled={isLoggingOutAll}
-                  className="mt-4 inline-flex items-center rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50"
+                  title={name}
+                  onClick={() => selectTab(tabs.findIndex((tab) => tab.id === id))}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
-                  {isLoggingOutAll ? t('profile.logging_out_all') : t('profile.logout_all')}
+                  <Summary data={tabData} language={i18n.language} />
                 </button>
-              </div>
+              ))}
             </div>
+            <Tab.List aria-label={t('profile.title')} className="-mb-px flex overflow-x-auto whitespace-nowrap">
+              {tabs.map(({ id, name, Icon }) => (
+                <Tab
+                  key={id}
+                  className={({ selected }) => `inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:bg-blue-50 ${
+                    selected ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'
+                  }`}
+                >
+                  {Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  {name}
+                  {id === 'memberships' && data && (
+                    <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-medium leading-none text-gray-600">{allMemberships.length}</span>
+                  )}
+                </Tab>
+              ))}
+            </Tab.List>
+          </div>
+        </header>
 
-            {/* Varlık Üyeliklerim - Şifre Değiştir altına taşındı */}
-            <div className="mt-6 overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.memberships')}</h2>
-              </div>
-              <div className="divide-y divide-gray-200">
-                {(data?.allMemberships || []).map((membership) => {
-                  const isOwner = membership.role === 'owner'
-                  // Backend'den gelen ownerCount'u kullan
-                  const ownerCount = membership.ownerCount || 0
-                  const hasOtherOwners = isOwner && ownerCount > 1
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+          {query.get('google') === 'linked' && <p role="status" className="mb-5 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{t('auth.google_linked')}</p>}
+          {query.get('googleError') && <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{t('auth.google_failed')}</p>}
 
-                  return (
-                    <div
-                      key={membership.id || `${membership.tenantId}-${membership.role}`}
-                      className="p-4"
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium text-gray-900">{membership.tenant?.name || t('profile.tenant_fallback')}</p>
-                            {isOwner && (
-                              <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-800">
-                                {t('role.owner')}
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-1 text-xs text-gray-500">{t('profile.membership_role', { role: membership.roleMeta?.name || membership.role })}</p>
-                          <p className="text-xs text-gray-400">{t('profile.permission_count', { count: membership.permissions?.length || 0 })}</p>
+          {/* Paneller bağlı kalır: sekme değişince bir kez gösterilen kurtarma kodları ve yarım formlar kaybolmaz. */}
+          <Tab.Panels>
+            <Tab.Panel unmount={false} className="space-y-5 focus:outline-none">
+              <div className="grid items-start gap-5 lg:grid-cols-3">
+                <ProfileCard title={t('profile.personal_info')} description={t('profile.personal_info_description')} className="lg:col-span-2">
+                  {isLoading ? (
+                    <p className="text-sm text-gray-500">{t('common.loading')}</p>
+                  ) : (
+                    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="profile-first-name" className={LABEL}>{t('profile.first_name')}</label>
+                          <input id="profile-first-name" type="text" autoComplete="given-name" {...register('firstName', { required: true })} className={INPUT} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleLeaveMembership(membership, hasOtherOwners)}
-                          className="ml-4 inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-sm hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
-                        >
-                          {t('profile.leave_tenant')}
+                        <div>
+                          <label htmlFor="profile-last-name" className={LABEL}>{t('profile.last_name')}</label>
+                          <input id="profile-last-name" type="text" autoComplete="family-name" {...register('lastName', { required: true })} className={INPUT} />
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="profile-email" className={LABEL}>{t('profile.email')}</label>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input id="profile-email" type="email" readOnly value={profile?.email || ''} className={`${INPUT} bg-gray-50 text-gray-600`} />
+                          <button type="button" onClick={() => setShowEmailModal(true)} className={`${SECONDARY_BUTTON} shrink-0`}>
+                            {t('profile.email_change')}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
+                        <span className="text-sm text-gray-500">{formState.isDirty ? t('profile.unsaved_changes') : t('profile.up_to_date')}</span>
+                        <button type="submit" disabled={formState.isSubmitting || !formState.isDirty} className={PRIMARY_BUTTON}>
+                          {formState.isSubmitting ? t('profile.saving') : t('common.save_changes')}
                         </button>
                       </div>
-                      {isOwner && !hasOtherOwners && (
-                        <div className="mt-3 rounded-md bg-amber-50 p-2">
-                          <p className="text-xs text-amber-800">
-                            ⚠️ {t('profile.sole_owner_warning', { count: ownerCount })}
-                          </p>
-                        </div>
-                      )}
-                      {isOwner && hasOtherOwners && (
-                        <div className="mt-3 rounded-md bg-green-50 p-2">
-                          <p className="text-xs text-green-800">
-                            ✓ {t('profile.multiple_owners_notice', { count: ownerCount })}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-                {!data?.allMemberships?.length && (
-                  <div className="p-4 text-sm text-gray-500">{t('profile.no_memberships')}</div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-6">
-            <MfaSettings />
-            <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.active_role')}</h2>
-              </div>
-              <div className="space-y-4 p-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-900">{roleMeta?.name || currentMembership?.role || t('profile.unknown_role')}</p>
-                  <p className="text-xs text-gray-500">{t('profile.role_level', { level: roleMeta?.level ?? currentMembership?.level ?? '—' })}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t('profile.permissions')}</p>
-                  {renderPermissions(permissions || currentMembership?.permissions)}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-3">
-                <h2 className="text-sm font-medium text-gray-700">{t('profile.preferences')}</h2>
-              </div>
-              <div className="p-4">
-                <LanguageSwitcher variant="select" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Tehlikeli Alan - Hesap Silme */}
-        <div className="mt-8">
-          <div className="overflow-hidden rounded-lg border border-red-200 bg-white shadow-sm">
-            <div className="border-b border-red-200 bg-red-50 px-4 py-3">
-              <h2 className="text-sm font-medium text-red-800">{t('profile.danger_zone')}</h2>
-            </div>
-            <div className="p-6">
-              <div className="flex items-start gap-4">
-                <div className="flex-shrink-0">
-                  <svg className="h-6 w-6 text-red-600" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                  </svg>
-                </div>
-                <div className="flex-1">
-                  <h3 className="text-base font-semibold text-gray-900">{t('profile.delete_account_title')}</h3>
-                  <p className="mt-2 text-sm text-gray-600">
-                    {t('profile.delete_account_description')}
-                  </p>
-                  {(memberships || []).some(m => m.role === 'owner') && (
-                    <div className="mt-3 rounded-md bg-yellow-50 p-3">
-                      <div className="flex">
-                        <div className="flex-shrink-0">
-                          <svg className="h-5 w-5 text-yellow-400" viewBox="0 0 20 20" fill="currentColor">
-                            <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                          </svg>
-                        </div>
-                        <div className="ml-3">
-                          <p className="text-sm text-yellow-800">
-                            {t('profile.owned_tenants_warning')}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
+                    </form>
                   )}
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={handleDeleteAccount}
-                      disabled={isDeleting}
-                      className="inline-flex items-center rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                </ProfileCard>
+
+                <div className="space-y-5">
+                  <ProfileCard title={t('profile.preferences')}>
+                    <LanguageSwitcher variant="select" />
+                  </ProfileCard>
+
+                  {googleEnabled && (
+                    <ProfileCard
+                      title={t('profile.connected_accounts')}
+                      aside={<span className={`${BADGE} ${googleLinked ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>{googleLinked ? t('profile.connected') : t('profile.not_connected')}</span>}
                     >
-                      <svg className="-ml-0.5 mr-1.5 h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
-                      </svg>
-                      {isDeleting ? t('common.deleting') : t('profile.delete_account')}
+                      <div className="flex items-center gap-3">
+                        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-gray-200 bg-gray-50"><GoogleIcon /></div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-gray-900">Google</p>
+                          <p className="text-sm text-gray-500">{t('auth.google_link_info')}</p>
+                        </div>
+                      </div>
+                      {googleLinked ? (
+                        <button type="button" onClick={() => { setGooglePassword(''); setShowGoogleUnlink(true) }} className={`${SECONDARY_BUTTON} w-full`}>
+                          {t('auth.google_unlink')}
+                        </button>
+                      ) : (
+                        <a href={`${apiClient.defaults.baseURL}/auth/google/start?mode=link`} className={`${PRIMARY_BUTTON} w-full`}>
+                          {t('auth.google_link')}
+                        </a>
+                      )}
+                    </ProfileCard>
+                  )}
+                </div>
+              </div>
+
+              <section className="rounded-xl border border-red-200 bg-red-50/60 p-4 sm:p-5" aria-labelledby="danger-zone-title">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="min-w-0 space-y-1">
+                    <h2 id="danger-zone-title" className="text-sm font-semibold text-red-700">{t('profile.danger_zone')} · {t('profile.delete_account_title')}</h2>
+                    <p className="text-sm text-gray-600">{t('profile.delete_account_description')}</p>
+                    {ownsTenant && <p className="text-sm text-amber-800">{t('profile.owned_tenants_warning')}</p>}
+                  </div>
+                  <button type="button" onClick={handleDeleteAccount} disabled={isDeleting} className={`${DANGER_BUTTON} shrink-0`}>
+                    {isDeleting ? t('common.deleting') : t('profile.delete_account')}
+                  </button>
+                </div>
+              </section>
+            </Tab.Panel>
+
+            <Tab.Panel unmount={false} className="focus:outline-none">
+              <div className="grid items-start gap-5 lg:grid-cols-3">
+                <MfaSettings className="lg:col-span-2" />
+                <div className="space-y-5">
+                  <ProfileCard title={t('profile.password_title')}>
+                    <p className="text-sm text-gray-500">{t('profile.change_password_description')}</p>
+                    <button type="button" onClick={() => setShowChangePasswordModal(true)} className={`${SECONDARY_BUTTON} w-full`}>
+                      {t('profile.change_password')}
                     </button>
-                  </div>
+                  </ProfileCard>
+                  <ProfileCard title={t('profile.active_sessions')}>
+                    <p className="text-sm text-gray-500">{t('profile.active_sessions_description')}</p>
+                    <button type="button" onClick={() => setShowLogoutAllModal(true)} disabled={isLoggingOutAll} className={`${DANGER_OUTLINE_BUTTON} w-full`}>
+                      {t('profile.logout_all')}
+                    </button>
+                  </ProfileCard>
                 </div>
               </div>
-            </div>
-          </div>
-        </div>
-      </div>
+            </Tab.Panel>
 
-      {/* Şifre Doğrulama Modal */}
-      {showPasswordModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-screen items-center justify-center p-4">
-            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={closeModals}></div>
-            
-            <div className="relative w-full max-w-md transform overflow-hidden rounded-lg bg-white shadow-xl transition-all">
-              <div className="bg-white px-6 py-5">
-                <div className="flex items-start">
-                  <div className="flex-shrink-0">
-                    <svg className="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                    </svg>
-                  </div>
-                  <div className="ml-4 flex-1">
-                    <h3 className="text-lg font-semibold text-gray-900">{t('profile.confirm_password_title')}</h3>
-                    <p className="mt-2 text-sm text-gray-600">
-                      {t('profile.leave_tenant_password_prompt', {
-                        name: leavingMembership?.tenant?.name || t('profile.tenant_fallback')
-                      })}
-                    </p>
-                    <div className="mt-4">
-                      <label className="block text-sm font-medium text-gray-700">{t('profile.current_password')}</label>
-                      <input
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && handlePasswordSubmit()}
-                        placeholder={t('profile.current_password_placeholder')}
-                        className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                        autoFocus
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={closeModals}
-                  disabled={isProcessing}
-                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-50"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePasswordSubmit}
-                  disabled={isProcessing || !password.trim()}
-                  className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {isProcessing ? t('profile.processing') : t('profile.leave_tenant')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            {pluginTabs.map(({ id, Content, data: tabData, reload }) => (
+              <Tab.Panel key={id} unmount={false} className="focus:outline-none">
+                <Content data={tabData} reload={reload} user={person} memberships={memberships || []} language={i18n.language} />
+              </Tab.Panel>
+            ))}
 
-      {/* Sahiplik Devri Modal */}
-      {showTransferModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-screen items-center justify-center p-4">
-            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={closeModals}></div>
-            
-            <div className="relative w-full max-w-md transform overflow-hidden rounded-lg bg-white shadow-xl transition-all">
-              <div className="bg-white px-6 py-5">
-                <div className="flex items-start">
-                  <div className="flex-shrink-0">
-                    <svg className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
-                    </svg>
-                  </div>
-                  <div className="ml-4 flex-1">
-                    <h3 className="text-lg font-semibold text-gray-900">{t('profile.transfer_title')}</h3>
-                    <p className="mt-2 text-sm text-gray-600">
-                      {t('profile.transfer_description', {
-                        name: leavingMembership?.tenant?.name || t('profile.tenant_fallback')
-                      })}
-                    </p>
-                    <div className="mt-4 space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700">{t('profile.transfer_email_label')}</label>
-                        <input
-                          type="email"
-                          value={transferEmail}
-                          onChange={(e) => setTransferEmail(e.target.value)}
-                          placeholder={t('profile.transfer_email_placeholder')}
-                          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-purple-500 focus:outline-none focus:ring-purple-500"
-                        />
-                        <p className="mt-1 text-xs text-gray-500">
-                          {t('profile.transfer_email_hint')}
-                        </p>
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700">{t('profile.your_password')}</label>
-                        <input
-                          type="password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleTransferSubmit()}
-                          placeholder={t('profile.current_password_placeholder')}
-                          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-purple-500 focus:outline-none focus:ring-purple-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={closeModals}
-                  disabled={isProcessing}
-                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-50"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTransferSubmit}
-                  disabled={isProcessing || !password.trim() || !transferEmail.trim()}
-                  className="inline-flex items-center rounded-md bg-purple-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-purple-700 disabled:opacity-50"
-                >
-                  {isProcessing ? t('profile.sending') : t('profile.transfer_submit')}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+            <Tab.Panel unmount={false} className="focus:outline-none">
+              <div className="grid items-start gap-5 lg:grid-cols-3">
+                <ProfileCard title={t('profile.memberships')} className="lg:col-span-2" bodyClassName="divide-y divide-gray-200">
+                  {allMemberships.map((membership) => {
+                    const isOwner = membership.role === 'owner'
+                    const ownerCount = membership.ownerCount || 0
+                    const hasOtherOwners = isOwner && ownerCount > 1
+                    const soleOwner = isOwner && !hasOtherOwners
 
-      {/* Şifre Değiştirme Modal */}
-      {showChangePasswordModal && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-screen items-center justify-center p-4">
-            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onClick={closeModals}></div>
+                    return (
+                      <div key={membership.id || `${membership.tenantId}-${membership.role}`} className="space-y-3 p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-gray-900">{membership.tenant?.name || t('profile.tenant_fallback')}</p>
+                              <span className={`${BADGE} ${isOwner ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-600'}`}>{roleLabel(membership)}</span>
+                              {membership.tenantId === activeTenantId && <span className={`${BADGE} bg-blue-50 text-blue-700`}>{t('profile.active_tenant')}</span>}
+                            </div>
+                            <p className="text-sm text-gray-500">{t('profile.membership_summary', { permissions: membership.permissions?.length || 0, owners: ownerCount })}</p>
+                          </div>
+                          <button type="button" onClick={() => handleLeaveMembership(membership, hasOtherOwners)} className={SECONDARY_BUTTON}>
+                            {soleOwner ? t('profile.transfer_ownership') : t('profile.leave_tenant')}
+                          </button>
+                        </div>
+                        {soleOwner && <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">{t('profile.sole_owner_warning', { count: ownerCount })}</p>}
+                        {hasOtherOwners && <p className="rounded-lg border border-green-200 bg-green-50 p-2.5 text-sm text-green-900">{t('profile.multiple_owners_notice', { count: ownerCount })}</p>}
+                      </div>
+                    )
+                  })}
+                  {!allMemberships.length && <p className="p-5 text-sm text-gray-500">{isLoading ? t('common.loading') : t('profile.no_memberships')}</p>}
+                </ProfileCard>
 
-            <div className="relative w-full max-w-md transform overflow-hidden rounded-lg bg-white shadow-xl transition-all">
-              <div className="bg-white px-6 py-5">
-                <div className="flex items-start">
-                  <div className="flex-shrink-0">
-                    <svg className="h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-                    </svg>
+                <ProfileCard title={t('profile.active_role')}>
+                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-500">
+                    {activeMembership && <p>{activeMembership.tenant?.name || t('profile.tenant_fallback')}</p>}
+                    <p className="font-bold text-gray-900">{roleMeta?.name || currentMembership?.role || t('profile.unknown_role')}</p>
+                    <p>{t('profile.role_level', { level: roleMeta?.level ?? currentMembership?.level ?? '—' })}</p>
                   </div>
-                  <div className="ml-4 flex-1">
-                    <h3 className="text-lg font-semibold text-gray-900">{t('profile.change_password')}</h3>
-                    <p className="mt-2 text-sm text-gray-600">
-                      {t('profile.change_password_hint')}
-                    </p>
-                    <div className="mt-4 space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700">{t('profile.current_password')}</label>
-                        <input
-                          type="password"
-                          value={currentPassword}
-                          onChange={(e) => setCurrentPassword(e.target.value)}
-                          placeholder={t('profile.current_password_placeholder')}
-                          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                          autoFocus
-                        />
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-gray-600">{t('profile.permissions')} ({permissionList.length})</p>
+                    {permissionList.length ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {visiblePermissions.map((permission, index) => (
+                          <span key={`${permission}-${index}`} className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700">
+                            {PERMISSION_LABELS[permission] || permission}
+                          </span>
+                        ))}
                       </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700">{t('profile.new_password')}</label>
-                        <input
-                          type="password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder={t('profile.new_password_placeholder')}
-                          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700">{t('profile.confirm_password')}</label>
-                        <input
-                          type="password"
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleChangePassword()}
-                          placeholder={t('profile.confirm_password_placeholder')}
-                          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-blue-500"
-                        />
-                      </div>
-                    </div>
+                    ) : <p className="text-sm text-gray-500">{t('profile.no_permissions')}</p>}
+                    {hiddenPermissionCount > 0 && (
+                      <button type="button" aria-expanded={showAllPermissions} onClick={() => setShowAllPermissions((value) => !value)} className="text-sm font-semibold text-blue-700 hover:underline">
+                        {showAllPermissions ? t('profile.show_fewer_permissions') : t('profile.show_more_permissions', { count: hiddenPermissionCount })}
+                      </button>
+                    )}
                   </div>
-                </div>
+                </ProfileCard>
               </div>
-              <div className="bg-gray-50 px-6 py-4 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={closeModals}
-                  disabled={isChangingPassword}
-                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 disabled:opacity-50"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleChangePassword}
-                  disabled={isChangingPassword || !currentPassword.trim() || !newPassword.trim() || !confirmPassword.trim()}
-                  className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {isChangingPassword ? t('profile.changing_password') : t('profile.update_password')}
-                </button>
-              </div>
-            </div>
-          </div>
+            </Tab.Panel>
+          </Tab.Panels>
         </div>
-      )}
+      </Tab.Group>
+
+      <ProfileDialog
+        open={showGoogleUnlink}
+        onClose={closeGoogleUnlink}
+        onSubmit={unlinkGoogle}
+        busy={googleUnlinkBusy}
+        title={t('auth.google_unlink')}
+        description={t('auth.google_unlink_description')}
+        submitLabel={t('auth.google_unlink')}
+      >
+        <div>
+          <label htmlFor="google-unlink-password" className={LABEL}>{t('profile.current_password')}</label>
+          <input id="google-unlink-password" type="password" autoComplete="current-password" required autoFocus value={googlePassword} onChange={(event) => setGooglePassword(event.target.value)} className={INPUT} />
+        </div>
+      </ProfileDialog>
+
+      <ProfileDialog
+        open={showLogoutAllModal}
+        onClose={() => setShowLogoutAllModal(false)}
+        onSubmit={(event) => { event.preventDefault(); handleLogoutAll() }}
+        busy={isLoggingOutAll}
+        danger
+        title={t('profile.logout_all')}
+        description={t('profile.logout_all_confirm')}
+        submitLabel={isLoggingOutAll ? t('profile.logging_out_all') : t('profile.logout_all')}
+      />
+
+      <ProfileDialog
+        open={showPasswordModal}
+        onClose={closeModals}
+        onSubmit={(event) => { event.preventDefault(); handlePasswordSubmit() }}
+        busy={isProcessing}
+        submitDisabled={!password.trim()}
+        title={t('profile.confirm_password_title')}
+        description={t('profile.leave_tenant_password_prompt', { name: leavingMembership?.tenant?.name || t('profile.tenant_fallback') })}
+        submitLabel={isProcessing ? t('profile.processing') : t('profile.leave_tenant')}
+      >
+        <div>
+          <label htmlFor="leave-password" className={LABEL}>{t('profile.current_password')}</label>
+          <input id="leave-password" type="password" autoComplete="current-password" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('profile.current_password_placeholder')} className={INPUT} />
+        </div>
+      </ProfileDialog>
+
+      <ProfileDialog
+        open={showTransferModal}
+        onClose={closeModals}
+        onSubmit={(event) => { event.preventDefault(); handleTransferSubmit() }}
+        busy={isProcessing}
+        submitDisabled={!password.trim() || !transferEmail.trim()}
+        title={t('profile.transfer_title')}
+        description={t('profile.transfer_description', { name: leavingMembership?.tenant?.name || t('profile.tenant_fallback') })}
+        submitLabel={isProcessing ? t('profile.sending') : t('profile.transfer_submit')}
+      >
+        <div>
+          <label htmlFor="transfer-email" className={LABEL}>{t('profile.transfer_email_label')}</label>
+          <input id="transfer-email" type="email" autoFocus value={transferEmail} onChange={(event) => setTransferEmail(event.target.value)} placeholder={t('profile.transfer_email_placeholder')} className={INPUT} />
+          <p className="mt-1 text-sm text-gray-500">{t('profile.transfer_email_hint')}</p>
+        </div>
+        <div>
+          <label htmlFor="transfer-password" className={LABEL}>{t('profile.your_password')}</label>
+          <input id="transfer-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('profile.current_password_placeholder')} className={INPUT} />
+        </div>
+      </ProfileDialog>
+
+      <ProfileDialog
+        open={showChangePasswordModal}
+        onClose={closeModals}
+        onSubmit={(event) => { event.preventDefault(); handleChangePassword() }}
+        busy={isChangingPassword}
+        submitDisabled={!currentPassword.trim() || !newPassword.trim() || !confirmPassword.trim()}
+        title={t('profile.change_password')}
+        description={t('profile.change_password_hint')}
+        submitLabel={isChangingPassword ? t('profile.changing_password') : t('profile.update_password')}
+      >
+        <div>
+          <label htmlFor="current-password" className={LABEL}>{t('profile.current_password')}</label>
+          <input id="current-password" type="password" autoComplete="current-password" autoFocus value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder={t('profile.current_password_placeholder')} className={INPUT} />
+        </div>
+        <div>
+          <label htmlFor="new-password" className={LABEL}>{t('profile.new_password')}</label>
+          <input id="new-password" type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={t('profile.new_password_placeholder')} className={INPUT} />
+        </div>
+        <div>
+          <label htmlFor="confirm-password" className={LABEL}>{t('profile.confirm_password')}</label>
+          <input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder={t('profile.confirm_password_placeholder')} className={INPUT} />
+        </div>
+      </ProfileDialog>
 
       {showEmailModal && (
         <ChangeEmailModal onClose={() => setShowEmailModal(false)} onChanged={handleEmailChanged} />
       )}
 
-      {/* Hesap Silme Modal */}
       <DeleteAccountModal
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}

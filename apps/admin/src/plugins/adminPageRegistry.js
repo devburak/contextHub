@@ -103,6 +103,33 @@ function validateSlots(value, label) {
   }).sort((left, right) => left.order - right.order))
 }
 
+const CORE_PROFILE_TAB_IDS = new Set(['general', 'security', 'memberships', 'two-factor'])
+
+// `load` decides whether the tab exists for this person: null hides it.
+function validateProfileTabs(value) {
+  if (value === undefined) return Object.freeze([])
+  if (!Array.isArray(value)) throw new Error('profile tabs must be an array')
+  const ids = new Set(CORE_PROFILE_TAB_IDS)
+  return Object.freeze(value.map((tab) => {
+    const id = requiredString(tab?.id, 'profile tab id')
+    if (!/^[a-z0-9-]+$/.test(id)) throw new Error(`profile tab id must be a slug: ${id}`)
+    if (ids.has(id)) throw new Error(`profile tab id collision: ${id}`)
+    if (typeof tab.label !== 'function') throw new Error(`profile tab label must be a function: ${id}`)
+    if (typeof tab.load !== 'function') throw new Error(`profile tab load must be a function: ${id}`)
+    if (!tab.Content) throw new Error(`profile tab Content is required: ${id}`)
+    ids.add(id)
+    return Object.freeze({
+      id,
+      label: tab.label,
+      load: tab.load,
+      Content: tab.Content,
+      Summary: tab.Summary || null,
+      Icon: tab.Icon || null,
+      order: Number.isFinite(tab.order) ? tab.order : 100
+    })
+  }).sort((left, right) => left.order - right.order))
+}
+
 export function validateAdminPluginContributions(value) {
   const normalized = Array.isArray(value) ? { pages: value } : value
   if (!normalized || typeof normalized !== 'object') {
@@ -111,7 +138,8 @@ export function validateAdminPluginContributions(value) {
   return Object.freeze({
     pages: validateAdminPluginPages(normalized.pages || []),
     contentSearch: validateSlots(normalized.contentSearch, 'content search contribution'),
-    contentEditorPanels: validateSlots(normalized.contentEditorPanels, 'content editor panel')
+    contentEditorPanels: validateSlots(normalized.contentEditorPanels, 'content editor panel'),
+    profileTabs: validateProfileTabs(normalized.profileTabs)
   })
 }
 
