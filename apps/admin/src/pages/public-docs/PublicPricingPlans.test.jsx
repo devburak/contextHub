@@ -24,8 +24,8 @@ describe('PublicPricingPlans', () => {
   it('shows VAT-inclusive TRY prices and carries the selected plan through login', async () => {
     await act(async () => root.render(<PublicPricingPlans locale="tr" />))
 
-    expect(container.textContent).toContain('₺499')
-    expect(container.textContent).toContain('₺1.499')
+    expect(container.textContent).toContain('₺660')
+    expect(container.textContent).toContain('₺2.475')
     expect(container.textContent).toContain('KDV dahildir')
     expect(container.textContent).toContain('edge önbelleğinden sunulan standart API yanıtı bir istek birimi kullanır')
     expect(container.querySelector('#istek-birimi-nedir a[href="/docs/caching"]')?.textContent)
@@ -37,8 +37,8 @@ describe('PublicPricingPlans', () => {
       .find((button) => button.textContent === 'Yıllık')
     await act(async () => annual.click())
 
-    expect(container.textContent).toContain('₺4.990')
-    expect(container.textContent).toContain('₺14.990')
+    expect(container.textContent).toContain('₺7.260')
+    expect(container.textContent).toContain('₺24.750')
     expect(container.querySelector('a[href*="%2Ffaturalandirma%3Fplan%3Dpromax%26interval%3Dyear"]'))
       .not.toBeNull()
   })

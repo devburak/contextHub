@@ -27,7 +27,7 @@ const PLANS = [
     slug: 'pro',
     name: 'Pro',
     featured: false,
-    prices: { tr: { month: 499, year: 4990 }, en: { month: 12, year: 132 } },
+    prices: { tr: { month: 660, year: 7260 }, en: { month: 12, year: 132 } },
     copy: {
       tr: {
         tagline: 'Üretim tenant’ları için',
@@ -43,7 +43,7 @@ const PLANS = [
     slug: 'promax',
     name: 'Pro Max',
     featured: true,
-    prices: { tr: { month: 1499, year: 14990 }, en: { month: 45, year: 450 } },
+    prices: { tr: { month: 2475, year: 24750 }, en: { month: 45, year: 450 } },
     copy: {
       tr: {
         tagline: 'Yüksek trafik ve geniş ekipler için',
@@ -88,7 +88,7 @@ const COPY = {
     start: 'Ücretsiz başla',
     contact: 'Teklif iste',
     popular: 'En popüler',
-    annualSaving: '2 ay avantajlı',
+    annualSaving: 'Yıllık avantaj',
     currencyNote: '* TRY paket fiyatları USD liste fiyatı ve piyasa koşulları dikkate alınarak belirli dönemlerde gözden geçirilir. Kart anında kur çevrimi yapılmaz; ödeme ekranında gösterilen TRY tutarı ilgili tahsilat için sabittir.',
     renewalNote: 'Fiyat değişiklikleri yeni satın almalarda uygulanır. Mevcut abonelik yenilemeleri yürürlükteki sözleşme ve önceden bilgilendirme koşullarına tabidir.',
     taxNote: 'Türkiye paket fiyatlarına KDV dahildir. Tahsilat dönemi, yenileme ve toplam tutar güvenli ödeme ekranında tekrar gösterilir.',
