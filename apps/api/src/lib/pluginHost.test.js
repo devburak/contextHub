@@ -52,7 +52,7 @@ describe('plugin host', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 16
+      apiRevision: 17
     })
     expect(result.registry.inventory()).toEqual([
       expect.objectContaining({ name: 'dummy', routePrefix: '/api/dummy' })
@@ -120,7 +120,7 @@ describe('plugin host', () => {
       code: 'PLUGIN_CORE_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ apiRevision: 17 }), {
+      validatePluginManifest(validManifest({ apiRevision: 18 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
@@ -245,7 +245,7 @@ describe('plugin host', () => {
       }
     })
 
-    expect(context.revision).toBe(16)
+    expect(context.revision).toBe(17)
     expect(Object.isFrozen(context.sources)).toBe(true)
     expect(context.sources).toEqual({
       getContentSnapshot: expect.any(Function),
@@ -268,7 +268,7 @@ describe('plugin host', () => {
     const manifest = validatePluginManifest(validManifest({ capabilities: ['tenant.api-tokens.issue'], apiRevision: 9 }), { coreVersion: '0.1.0' })
     const plain = validatePluginManifest(validManifest(), { coreVersion: '0.1.0' })
 
-    expect(Object.keys(createExtensionApi({ manifest, logger: {} }).apiTokens)).toEqual(['issue'])
+    expect(Object.keys(createExtensionApi({ manifest, logger: {} }).apiTokens)).toEqual(['grantable', 'issue'])
     expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('apiTokens')
   })
 

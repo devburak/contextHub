@@ -184,6 +184,65 @@ describe.skipIf(!uri)('plugin sessions and roles with isolated real MongoDB', ()
     await common.Role.updateOne({ _id: custom._id }, { $push: { permissions: 'studio.view' } });
     expect((await assign('editor')).status).toBe(200);
   });
+  describe('references to API tokens', () => {
+    async function tokenOf(user, { tenant = tenants[0], ...input } = {}) {
+      const { apiToken, token } = await require('./services/apiTokenService').createApiToken({
+        tenantId: tenant._id, userId: user._id, name: 'Assistant', role: 'editor', scopes: ['read', 'write'], canPublish: false, expiresInDays: 90, ...input,
+      });
+      const openToken = async () => {
+        const response = await app.inject({ url: '/api/plugins/studio/open-token', headers: { authorization: `Bearer ${token}` } });
+        return { status: response.statusCode, opened: response.json().opened };
+      };
+      return { apiToken, openToken };
+    }
+
+    it('carries only what was given by name, in the tenant of the token', async () => {
+      const { user } = await signIn('owner', 'owner');
+      const given = await tokenOf(user, { role: 'author', scopes: ['read'], permissions: ['studio.view'] });
+      const { opened } = await given.openToken();
+      expect(opened.tenantId).toBe(String(tenants[0]._id));
+      const session = await read(opened.reference);
+      expect(session.user.id).toBe(String(user._id));
+      expect(session.tenants.map(({ slug, permissions }) => [slug, permissions])).toEqual([['alpha', ['studio.view']]]);
+      expect((await read(opened.reference, String(tenants[1]._id))).tenants).toEqual([]);
+
+      // The role of the token holds studio.view too, but nobody gave it to this token.
+      expect(await (await tokenOf(user)).openToken()).toEqual({ status: 200, opened: null });
+    });
+
+    it('ends with the token, and follows the rights of the person who made it', async () => {
+      const { user } = await signIn('admin');
+      const { apiToken, openToken } = await tokenOf(user, { permissions: ['studio.view', 'studio.publish'] });
+      const { reference } = (await openToken()).opened;
+      const membership = { userId: user._id, tenantId: tenants[0]._id };
+      expect(await permissionsIn(reference, tenants[0])).toEqual(['studio.view', 'studio.publish']);
+      await common.Membership.updateOne(membership, { $set: { role: 'editor', roleId: null } });
+      expect(await permissionsIn(reference, tenants[0])).toEqual(['studio.view']);
+      await common.Membership.updateOne(membership, { $set: { status: 'inactive' } });
+      expect((await read(reference)).tenants).toEqual([]);
+
+      await common.ApiToken.updateOne({ _id: apiToken._id }, { $set: { expiresAt: new Date(0) } });
+      expect(await read(reference)).toBeNull();
+      await common.ApiToken.updateOne({ _id: apiToken._id }, { $set: { expiresAt: new Date(Date.now() + 60_000) } });
+      expect(await read(reference)).not.toBeNull();
+      await common.ApiToken.deleteOne({ _id: apiToken._id });
+      expect(await read(reference)).toBeNull();
+      expect((await openToken()).status).toBe(401);
+    });
+
+    it('is no panel session: it issues no site token, and a session opens no token reference', async () => {
+      const person = await signIn('owner');
+      const { opened } = await (await tokenOf(person.user, { permissions: ['studio.publish'] })).openToken();
+      const response = await app.inject({
+        method: 'POST', url: '/api/plugins/studio/site-tokens/issue',
+        payload: { session: opened.reference, tenantId: String(tenants[0]._id), reference: 'site-1', name: 'Site' },
+      });
+      expect(response.json().result ?? null).toBeNull();
+      expect(await common.ApiToken.countDocuments({ 'managedBy.reference': 'site-1' })).toBe(0);
+      expect((await person.call('GET', '/plugins/studio/open-token')).body).toEqual({ opened: null });
+    });
+  });
+
   describe('tokens of a website', () => {
     const REFERENCE = 'site-1';
     const site = async (action, body) => {
