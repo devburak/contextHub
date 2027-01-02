@@ -15,6 +15,7 @@ const { createExtensionIndexingFacade } = require('./extensionIndexingFacade');
 const { createExtensionApiTokenFacade } = require('./extensionApiTokenFacade');
 const { accountDeletionRegistry } = require('./extensionAccountDeletion');
 const { createExtensionOwnerNoticeFacade } = require('./extensionOwnerNoticeFacade');
+const { createExtensionUserNoticeFacade } = require('./extensionUserNoticeFacade');
 
 class ExtensionApiError extends Error {
   constructor(message, code = 'EXTENSION_API_ERROR') {
@@ -220,6 +221,9 @@ function createExtensionApi(options) {
   }
   if (manifest.capabilities.includes('tenant.owners.notify')) {
     extension.ownerNotices = options.ownerNotices || createExtensionOwnerNoticeFacade();
+  }
+  if (manifest.capabilities.includes('user.notify')) {
+    extension.userNotices = options.userNotices || createExtensionUserNoticeFacade();
   }
   if (manifest.capabilities.includes('user.deletion.review')) {
     extension.accountDeletion = options.accountDeletion || accountDeletionRegistry.facade(manifest.name);

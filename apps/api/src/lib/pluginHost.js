@@ -32,7 +32,8 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.owners.notify',
   'tenant.menus.edit',
   'user.sessions.read',
-  'user.deletion.review'
+  'user.deletion.review',
+  'user.notify'
 ]);
 
 class PluginHostError extends Error {
