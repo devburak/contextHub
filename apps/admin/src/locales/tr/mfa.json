@@ -14,7 +14,6 @@
   "mfa.optional_help": "Hesabınıza ek koruma ekleyin. Kurulum isteğe bağlıdır; mevcut girişiniz kurulumu tamamlayana kadar devam eder. İki yöntemi de ekleyebilir, girişte birini seçebilirsiniz.",
   "mfa.loading": "Yükleniyor…",
   "mfa.retry": "Tekrar dene",
-  "mfa.enabled": "Açık: {{methods}}",
   "mfa.disabled": "İki adımlı doğrulama henüz açık değil.",
   "mfa.save_codes": "Kurtarma kodlarınızı güvenli bir yerde saklayın",
   "mfa.codes_help": "Bu kodlar yalnızca şimdi gösterilir. Her kod bir kez kullanılabilir. Yeni kod oluşturduğunuzda eski kodlar geçersiz olur. Kurulumu tamamlayınca diğer cihazlardaki oturumlar kapatılır.",
@@ -51,5 +50,8 @@
   "mfa.error.MfaUnavailable": "Doğrulama yöntemi şu anda kullanılamıyor. Kurtarma kodunuzu kullanabilir veya daha sonra deneyebilirsiniz.",
   "mfa.error.MfaEmailUnavailable": "E-posta gönderilemedi. Bir süre sonra tekrar deneyin veya diğer yöntemi kullanın.",
   "mfa.error.MfaAlreadyEnabled": "Bu yöntem zaten açık. Ayarları yenileyin.",
-  "mfa.error.MfaMethodUnavailable": "Bu doğrulama yöntemi hesabınızda kullanılamıyor."
+  "mfa.error.MfaMethodUnavailable": "Bu doğrulama yöntemi hesabınızda kullanılamıyor.",
+  "mfa.status_on": "Etkin",
+  "mfa.status_off": "Kapalı",
+  "mfa.active_methods": "Aktif doğrulama yöntemleri"
 }
