@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const { buildFormSubmissionSchema } = require('./formValidation');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { containsText } = require('../lib/searchPattern');
 const { mailService } = require('./mailService');
 const tenantSettingsService = require('./tenantSettingsService');
 const formUploadService = require('./formUploadService');
@@ -907,12 +908,11 @@ async function list({ tenantId, filters = {}, pagination = {} }) {
   
   // Search in title (handle i18n)
   if (search) {
-    // Create regex for case-insensitive search
-    const searchRegex = new RegExp(search, 'i');
+    const searchPattern = containsText(search);
     query.$or = [
-      { 'title.en': searchRegex },
-      { 'title.tr': searchRegex },
-      { slug: searchRegex }
+      { 'title.en': searchPattern },
+      { 'title.tr': searchPattern },
+      { slug: searchPattern }
     ];
   }
   

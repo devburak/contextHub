@@ -1,6 +1,8 @@
 const { ApiToken, Domain, Tenant, TenantSettings } = require('@contexthub/common');
 
 const DEFAULT_SCHEMA_VERSION = 1;
+const WRITE_TIMEOUT_MS = 5000;
+const WRITE_RETRY_DELAYS_MS = [250, 1000];
 
 function envFlag(name, fallback = false) {
   const value = process.env[name];
@@ -84,26 +86,48 @@ function buildApiTokenPayload({ apiToken, tenant, settings, domains = [] }) {
   };
 }
 
+/** Sends one write. Only a failure that may pass on its own is marked retryable. */
+async function sendKvJson(url, payload) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${process.env.CF_API_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
+    });
+  } catch (cause) {
+    throw Object.assign(new Error('Cloudflare KV put failed (no response)', { cause }), { retryable: true });
+  }
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw Object.assign(new Error(`Cloudflare KV put failed (${response.status}): ${body}`), {
+      retryable: response.status === 429 || response.status >= 500,
+    });
+  }
+
+  return response.json().catch(() => ({ success: true }));
+}
+
 async function putKvJson(key, payload) {
   const accountId = process.env.CF_ACCOUNT_ID;
   const namespaceId = process.env.CF_KV_NAMESPACE_ID;
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/storage/kv/namespaces/${namespaceId}/values/${encodeURIComponent(key)}`;
 
-  const response = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${process.env.CF_API_TOKEN}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(`Cloudflare KV put failed (${response.status}): ${body}`);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await sendKvJson(url, payload);
+    } catch (error) {
+      if (!error.retryable || attempt >= WRITE_RETRY_DELAYS_MS.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, WRITE_RETRY_DELAYS_MS[attempt]));
+    }
   }
-
-  return response.json().catch(() => ({ success: true }));
 }
 
 async function putKvJsonBulk(entries = []) {

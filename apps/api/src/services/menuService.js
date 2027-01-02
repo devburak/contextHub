@@ -1,6 +1,7 @@
 const { Menu, Content, CollectionEntry } = require('@contexthub/common/src/models');
 const { emitDomainEvent } = require('../lib/domainEvents');
 const { triggerWebhooksForTenant } = require('../lib/webhookTrigger');
+const { containsText } = require('../lib/searchPattern');
 const { slugify } = require('./categoryService');
 
 const menuEventDeps = {
@@ -131,9 +132,10 @@ class MenuService {
     }
     
     if (filters.search) {
+      const searchPattern = containsText(filters.search);
       query.$or = [
-        { name: { $regex: filters.search, $options: 'i' } },
-        { slug: { $regex: filters.search, $options: 'i' } }
+        { name: searchPattern },
+        { slug: searchPattern }
       ];
     }
     

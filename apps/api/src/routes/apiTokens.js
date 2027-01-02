@@ -224,9 +224,26 @@ async function apiTokenRoutes(fastify) {
       const { apiToken, token } = await createApiToken({
         tenantId, userId, name, role, scopes, permissions: extensionPermissions, canPublish, expiresInDays, request,
       });
-      edgeGatewaySyncService.syncApiTokenConfig({ apiToken }).catch((error) => {
-        request.log.error({ err: error, tokenId: apiToken._id.toString(), tenantId }, 'Failed to sync API token to Edge gateway');
-      });
+      try {
+        // The value is shown once, so it is only handed out when it works everywhere.
+        await edgeGatewaySyncService.syncApiTokenConfig({ apiToken });
+      } catch (error) {
+        const tokenId = apiToken._id.toString();
+        request.log.error({ err: error, tokenId, tenantId }, 'Failed to sync API token to Edge gateway');
+        await ApiToken.deleteOne({ _id: apiToken._id, tenantId });
+        await logSecurityEvent({
+          action: 'api_token.deleted',
+          description: `API token etkinleştirilemediği için silindi: ${apiToken.name}`,
+          userId,
+          tenantId,
+          metadata: { tokenId, role: apiToken.role, scopes: apiToken.scopes },
+          request,
+        });
+        return reply.code(503).send({
+          error: 'ApiTokenNotActivated',
+          message: 'The token could not be activated, so it was not created. Please try again shortly.',
+        });
+      }
 
       // Return the token ONLY ONCE - it won't be shown again
       return reply.code(201).send({
@@ -397,10 +414,6 @@ async function apiTokenRoutes(fastify) {
       if (expiresInDays !== undefined) token.expiresAt = expiryFromDays(expiresInDays);
 
       await token.save();
-      edgeGatewaySyncService.syncApiTokenConfig({ apiToken: token }).catch((error) => {
-        request.log.error({ err: error, tokenId: token._id.toString(), tenantId }, 'Failed to sync updated API token to Edge gateway');
-      });
-
       console.log(`[ApiToken] Updated token: ${token.name} for tenant ${tenantId}`);
       await logSecurityEvent({
         action: 'api_token.updated',
@@ -416,6 +429,17 @@ async function apiTokenRoutes(fastify) {
         },
         request,
       });
+
+      try {
+        await edgeGatewaySyncService.syncApiTokenConfig({ apiToken: token });
+      } catch (error) {
+        request.log.error({ err: error, tokenId: token._id.toString(), tenantId }, 'Failed to sync updated API token to Edge gateway');
+        // Saving again writes the same values and repeats only the missing step.
+        return reply.code(503).send({
+          error: 'ApiTokenUpdateNotActive',
+          message: 'The changes were saved but are not active everywhere yet. Please save again shortly.',
+        });
+      }
 
       return reply.send({
         message: 'API token updated successfully',
