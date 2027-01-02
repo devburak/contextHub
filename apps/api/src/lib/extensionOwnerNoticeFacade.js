@@ -15,6 +15,7 @@ class ExtensionOwnerNoticeError extends Error {
 
 const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const oneLine = (value) => value.replace(/\s+/g, ' ').trim();
+const noticeLanguage = (value) => (String(value ?? '').startsWith('en') ? 'en' : 'tr');
 const escapeHtml = (value) => value
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -35,9 +36,9 @@ function validate(messages) {
   }
 }
 
-function render({ subject, paragraphs, action }, language, tenant, panelUrl) {
+function render({ subject, paragraphs, action }, panelUrl, closing = []) {
   const url = action && panelUrl ? `${panelUrl.replace(/\/+$/, '')}${action.path}` : null;
-  const lines = [...paragraphs, `${TENANT_LABEL[language]}: ${oneLine(tenant.name)}`];
+  const lines = [...paragraphs, ...closing];
   return {
     subject: oneLine(subject),
     text: [...lines, ...(url ? [`${action.label}: ${url}`] : [])].join('\n\n'),
@@ -81,13 +82,13 @@ function createExtensionOwnerNoticeFacade({
       const languages = new Map();
       for (const { email, language } of await recipientsOf(tenant)) {
         const address = String(email ?? '').trim().toLowerCase();
-        if (address && !languages.has(address)) languages.set(address, String(language ?? '').startsWith('en') ? 'en' : 'tr');
+        if (address && !languages.has(address)) languages.set(address, noticeLanguage(language));
       }
       const results = await Promise.allSettled([...languages].map(async ([address, language]) =>
-        send({ to: recipientAddress(address), ...render(messages[language], language, tenant, panelUrl()) })));
+        send({ to: recipientAddress(address), ...render(messages[language], panelUrl(), [`${TENANT_LABEL[language]}: ${oneLine(tenant.name)}`]) })));
       return { recipients: results.length, delivered: results.filter(({ status }) => status === 'fulfilled').length };
     },
   });
 }
 
-module.exports = { ExtensionOwnerNoticeError, createExtensionOwnerNoticeFacade };
+module.exports = { ExtensionOwnerNoticeError, createExtensionOwnerNoticeFacade, noticeLanguage, render, validate };

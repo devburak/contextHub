@@ -13,6 +13,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const accountProofService = require('./accountProofService');
 const roleService = require('./roleService');
+const { accountDeletionRegistry } = require('../lib/extensionAccountDeletion');
 const { assertCanGrant } = require('../lib/permissionGrants');
 const { mailService } = require('./mailService');
 const { hostedOperationsNotificationService } = require('./hostedOperationsNotificationService');
@@ -622,18 +623,21 @@ class UserService {
         targetEmail: item.transferTarget.email,
       }));
 
+    const pluginNotices = await accountDeletionRegistry.notices(userId);
+
     return {
       canDelete: blockingTenants.length === 0,
       confirmation: user.email,
       blockingTenants,
       restorableTenants,
       accountTransfers,
+      pluginNotices,
       membershipsToRevoke: memberships.length,
     };
   }
 
   async deleteOwnAccount(userId, payload = {}, request = null) {
-    const { confirmation, acknowledgeRestoreLoss } = payload;
+    const { confirmation, acknowledgeRestoreLoss, acknowledgedNotices = [] } = payload;
     // MFA sırları select:false; temizlenebilmeleri için açıkça yüklenir.
     const user = await User.findById(userId)
       .select('+mfa.totpSecret +mfa.totpLastStep +mfa.recoveryCodeHashes');
@@ -668,6 +672,13 @@ class UserService {
       error.code = 'RestoreLossNotAcknowledged';
       error.statusCode = 409;
       error.details = { restorableTenants: preflight.restorableTenants };
+      throw error;
+    }
+    if (preflight.pluginNotices?.some(({ revision }) => !acknowledgedNotices.includes(revision))) {
+      const error = new Error('Hesabınızla birlikte kaybedeceklerinizi onaylamanız gerekir');
+      error.code = 'AccountDeletionNoticeNotAcknowledged';
+      error.statusCode = 409;
+      error.details = { pluginNotices: preflight.pluginNotices };
       throw error;
     }
     await proof.consume();

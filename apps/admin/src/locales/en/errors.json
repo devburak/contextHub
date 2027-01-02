@@ -106,6 +106,8 @@
   "errors.ResponseHardDeleteFailed": "The form response could not be permanently deleted.",
   "errors.ResponseListFailed": "Form responses could not be listed.",
   "errors.ResponseNotFound": "Form response not found.",
+  "errors.AccountDeletionCheckUnavailable": "What you would lose with your account cannot be checked right now. Try again shortly.",
+  "errors.AccountDeletionNoticeNotAcknowledged": "What you would lose with your account changed or was not accepted. Read the notice and accept it again.",
   "errors.RestoreLossNotAcknowledged": "Confirm that you will lose the right to restore your deleted tenants.",
   "errors.RoleCreationFailed": "The role could not be created.",
   "errors.RoleDeleteFailed": "The role could not be deleted.",

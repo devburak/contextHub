@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const userService = require('./userService');
 const accountProofService = require('./accountProofService');
 const { mailService } = require('./mailService');
+const { accountDeletionRegistry } = require('../lib/extensionAccountDeletion');
 
 const id = () => new mongoose.Types.ObjectId();
 const DAY = 86400000;
@@ -77,6 +78,30 @@ describe('account deletion safety', () => {
     });
     expect(userUpdate).not.toHaveBeenCalled();
     await expect(remove({ acknowledgeRestoreLoss: true })).resolves.toMatchObject({ success: true });
+  });
+
+  it('deletes only after the notices of plugins were accepted as they are now', async () => {
+    vi.spyOn(Membership, 'find').mockReturnValue({ populate: vi.fn().mockResolvedValue([]) });
+    const text = (amount) => ({ title: 'T', paragraphs: [`${amount}`], acknowledgement: 'A' });
+    let amount = 10;
+    const review = vi.fn(async () => amount && { tr: text(amount), en: text(amount) });
+    accountDeletionRegistry.facade('wallet').register(review);
+    try {
+      const { pluginNotices: [seen] } = await userService.getAccountDeletionPreflight(user._id);
+      expect(review).toHaveBeenCalledWith({ userId: user._id.toString() });
+      amount = 5;
+      await expect(remove({ acknowledgedNotices: [seen.revision] })).rejects.toMatchObject({
+        code: 'AccountDeletionNoticeNotAcknowledged', statusCode: 409,
+        details: { pluginNotices: [expect.objectContaining({ plugin: 'wallet' })] },
+      });
+      review.mockRejectedValueOnce(new Error('down'));
+      await expect(remove()).rejects.toMatchObject({ statusCode: 503 });
+      expect(userUpdate).not.toHaveBeenCalled();
+      const { pluginNotices: [current] } = await userService.getAccountDeletionPreflight(user._id);
+      await expect(remove({ acknowledgedNotices: [current.revision] })).resolves.toMatchObject({ success: true });
+    } finally {
+      amount = 0;
+    }
   });
 
   it.each([
