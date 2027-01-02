@@ -21,7 +21,7 @@ Guncel public extension contract'i:
 
 - API version: `1`
 - API revision: `14`
-- Admin API version/revision: `1/3`
+- Admin API version/revision: `1/4`
 - Domain event schema version: `1`
 
 Major `version` kirici degisikliklerde, `revision` ayni major icindeki geriye uyumlu
