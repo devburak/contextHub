@@ -48,6 +48,15 @@ export function resolveHostedAdminBuild({ coreRoot, env = process.env } = {}) {
     throw new Error(`Hosted Admin plugin catalogue is missing required plugins: ${missingPlugins.join(', ')}`);
   }
 
+  if (requiredPlugins.includes('sites')) {
+    const sitesUrl = URL.parse(env.VITE_CTXHUB_SITES_URL);
+    const allowed = sitesUrl?.protocol === 'https:'
+      || (sitesUrl?.protocol === 'http:' && sitesUrl.hostname === 'localhost');
+    if (!allowed || sitesUrl.username || sitesUrl.password) {
+      throw new Error('The required Sites plugin needs VITE_CTXHUB_SITES_URL to show its Admin menu item');
+    }
+  }
+
   const configuredSource = String(env.CTXHUB_ADMIN_PLUGIN_SOURCE || '').trim();
   const sources = configuredSource
     ? parseSourcePatterns(configuredSource).map((item) => (
