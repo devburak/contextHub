@@ -16,3 +16,4 @@ export const adminPluginNavigation = navigationFromAdminPages(adminPluginPages)
 export const adminPluginTenantTabs = tenantTabsFromAdminPages(adminPluginPages)
 export const adminPluginContentSearch = adminPluginContributions.contentSearch
 export const adminPluginContentEditorPanels = adminPluginContributions.contentEditorPanels
+export const adminPluginProfileTabs = adminPluginContributions.profileTabs

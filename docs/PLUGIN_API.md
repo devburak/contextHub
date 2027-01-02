@@ -304,6 +304,22 @@ plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor 
 katkilarini ve bunlarin fail-fast kontrolunu ekler. Hosted composition
 commercial admin kaynagini local workspace'ten verir; private npm registry gerekmez.
 
+Admin API revision 4, Profil sayfasina sekme ekleyen `profileTabs` katkisini ekler:
+
+```js
+profileTabs: [{
+  id: 'example',                 // adreste #example olarak gorunur
+  label: (language) => 'Ornek',
+  order: 10,
+  load: async () => data,        // null donerse ya da hata verirse sekme gorunmez
+  Content,                       // { data, reload, user, memberships, language }
+  Summary,                       // istege bagli, { data, language }; basliktaki dugmenin icerigi
+  Icon,                          // istege bagli, className alir
+}]
+```
+
+Sekme, kisi bazinda yuklenir ve Uyelikler'den once yer alir. `/profile?tab=example` da sekmeyi acar.
+
 ## Istek birimi
 
 Tenant kotasi istek birimiyle sayilir. Varsayilan maliyet 1'dir. Pahali bir route,

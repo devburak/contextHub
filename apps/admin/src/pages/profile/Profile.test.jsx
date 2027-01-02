@@ -15,6 +15,13 @@ vi.mock('../../lib/api.js', () => ({
 vi.mock('../../lib/userAPI.js', () => ({ userAPI: { getCurrentUser: vi.fn(), updateProfile: vi.fn(), changePassword: vi.fn(), leaveMembership: vi.fn() } }))
 vi.mock('../../contexts/AuthContext.jsx', () => ({ useAuth: vi.fn() }))
 vi.mock('../../contexts/ToastContext.jsx', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+const plugin = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('../../plugins/registry.jsx', () => ({
+  adminPluginProfileTabs: [{
+    id: 'extra', label: () => 'Extra', load: () => plugin.load(),
+    Content: ({ data }) => `content ${data.value}`, Summary: ({ data }) => `summary ${data.value}`
+  }]
+}))
 const t = (key) => key
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'tr' } }) }))
 
@@ -31,6 +38,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   auth = { user: { id: 'u1' }, memberships, activeTenantId: 't1', permissions: Array.from({ length: 10 }, (_, i) => `p${i}`), logoutAll: vi.fn().mockResolvedValue(), logout: vi.fn(), updateUserProfile: vi.fn() }
   useAuth.mockReturnValue(auth)
+  plugin.load.mockResolvedValue(null)
   userAPI.getCurrentUser.mockResolvedValue({ user: { firstName: 'Ada', lastName: 'Deniz', email: 'ada@example.com' }, allMemberships: memberships })
 })
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); container.remove(); delete globalThis.ResizeObserver; delete globalThis.IS_REACT_ACT_ENVIRONMENT })
@@ -44,6 +52,25 @@ const button = (key, scope = document) => [...scope.querySelectorAll('button')].
 const click = async (element) => { await act(async () => element.click()); await settle() }
 
 describe('Profile tabs', () => {
+  it('shows a plugin tab and its summary only when the plugin has data', async () => {
+    await render('/profile?tab=extra')
+    expect(container.textContent).not.toContain('Extra')
+    expect(selected()).toBe('profile.tab_general')
+    plugin.load.mockResolvedValue({ value: 7 })
+    await act(async () => { await client.invalidateQueries({ queryKey: ['profile-tab'] }) })
+    await settle()
+    expect(selected()).toBe('Extra')
+    expect(container.textContent).toContain('content 7')
+    await click(container.querySelectorAll('[role=tab]')[3])
+    expect(selected()).toContain('profile.memberships')
+    await click(button('summary 7')[0])
+    expect(location.hash).toBe('#extra')
+  })
+  it('hides a plugin tab that fails to load', async () => {
+    plugin.load.mockRejectedValue(new Error('down'))
+    await render('/profile#extra')
+    expect(container.querySelectorAll('[role=tab]')).toHaveLength(3)
+  })
   it('opens the security tab from the two-factor reminder link', async () => {
     await render('/profile#two-factor')
     expect(selected()).toBe('profile.security')
