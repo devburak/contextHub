@@ -20,8 +20,8 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `14`
-- Admin API version/revision: `1/3`
+- API revision: `16`
+- Admin API version/revision: `1/4`
 - Domain event schema version: `1`
 
 Major `version` kirici degisikliklerde, `revision` ayni major icindeki geriye uyumlu
@@ -74,6 +74,8 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   apiTokens, // only with tenant.api-tokens.issue
   sessions, // only with user.sessions.read, only in the API process
   siteTokens, // only with tenant.site-tokens.manage, only in the API process
+  accountDeletion, // only with user.deletion.review
+  userNotices, // only with user.notify
   ownerNotices, // only with tenant.owners.notify
   menus, // only with tenant.menus.edit, only in the API process
   log,
@@ -299,10 +301,52 @@ await context.menus.create({ session, tenantId, permission, name, location, item
 - Hatalarin `code` alani `EXTENSION_MENU_` ile baslar: `INVALID`, `FORBIDDEN`, `NOT_FOUND`,
   `CHANGED`, `READ_ONLY`.
 
+API revision 15, `user.deletion.review` capability'si ile `context.accountDeletion` facade'ini
+ekler. Kisi hesabini silmeden once plugin, hesapla birlikte neyin kaybedilecegini soyler:
+
+```js
+context.accountDeletion.register(async ({ userId }) => null | {
+  tr: { title, paragraphs: ['...'], acknowledgement: 'Kaybedecegimi anladim.' },
+  en: { title, paragraphs: ['...'], acknowledgement: 'I understand.' },
+})
+```
+
+- `null` donerse uyari gosterilmez. Donen metin hesap silme penceresinde kendi onay kutusuyla
+  cikar ve onaylanmadan hesap silinmez. Kontrolu API de yapar.
+- Onay gorulen metne baglidir. Metin bu arada degistiyse kisi yeni metni gorur ve yeniden onaylar.
+- Fonksiyon hata verirse hesap silinmez, kisi sonra yeniden dener.
+- Hesap silinince plugin'in kendi kayitlarina dokunulmaz.
+
+API revision 16, `user.notify` capability'si ile `context.userNotices` facade'ini ekler. Plugin,
+bir kisiye kendisiyle ilgili bir e-posta yollar:
+
+```js
+const { delivered } = await context.userNotices.send({ userId, messages: { tr, en } })
+```
+
+`messages`, `context.ownerNotices` ile aynidir. Plugin adresi gormez. Hesap aktif degilse
+`delivered: false` doner. Gonderim hatasi plugin'e iletilir, yeniden denemek plugin'in isidir.
+
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel
 katkilarini ve bunlarin fail-fast kontrolunu ekler. Hosted composition
 commercial admin kaynagini local workspace'ten verir; private npm registry gerekmez.
+
+Admin API revision 4, Profil sayfasina sekme ekleyen `profileTabs` katkisini ekler:
+
+```js
+profileTabs: [{
+  id: 'example',                 // adreste #example olarak gorunur
+  label: (language) => 'Ornek',
+  order: 10,
+  load: async () => data,        // null donerse ya da hata verirse sekme gorunmez
+  Content,                       // { data, reload, user, memberships, language }
+  Summary,                       // istege bagli, { data, language }; basliktaki dugmenin icerigi
+  Icon,                          // istege bagli, className alir
+}]
+```
+
+Sekme, kisi bazinda yuklenir ve Uyelikler'den once yer alir. `/profile?tab=example` da sekmeyi acar.
 
 ## Istek birimi
 

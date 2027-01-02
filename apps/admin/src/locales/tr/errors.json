@@ -106,6 +106,8 @@
   "errors.ResponseHardDeleteFailed": "Form yanıtı kalıcı olarak silinemedi.",
   "errors.ResponseListFailed": "Form yanıtları listelenemedi.",
   "errors.ResponseNotFound": "Form yanıtı bulunamadı.",
+  "errors.AccountDeletionCheckUnavailable": "Hesabınızla birlikte neleri kaybedeceğiniz şu anda kontrol edilemiyor. Biraz sonra yeniden deneyin.",
+  "errors.AccountDeletionNoticeNotAcknowledged": "Hesabınızla birlikte kaybedecekleriniz değişti ya da onaylanmadı. Uyarıyı okuyup yeniden onaylayın.",
   "errors.RestoreLossNotAcknowledged": "Silinmiş varlıklarınızı geri alma hakkını kaybedeceğinizi onaylamanız gerekir.",
   "errors.RoleCreationFailed": "Rol oluşturulamadı.",
   "errors.RoleDeleteFailed": "Rol silinemedi.",

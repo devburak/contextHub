@@ -6,8 +6,9 @@ import QRCode from 'qrcode'
 import { mfaAPI } from '../lib/api.js'
 import { useAuth } from '../contexts/AuthContext.jsx'
 import { mfaError } from '../lib/mfaError.js'
+import { BADGE, DANGER_OUTLINE_BUTTON, INPUT, PRIMARY_BUTTON, ProfileCard, SECONDARY_BUTTON } from './profile/ProfileUi.jsx'
 
-export default function MfaSettings() {
+export default function MfaSettings({ className = '' }) {
   const { t } = useTranslation()
   const { user, login, logout } = useAuth()
   const navigate = useNavigate()
@@ -41,13 +42,15 @@ export default function MfaSettings() {
     queryClient.invalidateQueries({ queryKey: ['mfa-settings'] })
   }
   const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000))
-  return <section id="two-factor" className="rounded-lg border border-amber-200 bg-amber-50 p-4 shadow-sm space-y-4" aria-labelledby="mfa-settings-title">
-    <h2 id="mfa-settings-title" className="font-semibold text-amber-900">{t('mfa.title')}</h2>
-    <p className="text-sm text-amber-900">{t('mfa.optional_help')}</p>
+  return <ProfileCard id="two-factor" className={className} title={t('mfa.title')} description={t('mfa.optional_help')}
+    aside={status && <span className={`${BADGE} ${status.enabled ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{status.enabled ? t('mfa.status_on') : t('mfa.status_off')}</span>}>
     {settings.isLoading && <p>{t('mfa.loading')}</p>}
     {settings.isError && <p role="alert">{t('mfa.error.default')} <button onClick={() => settings.refetch()}>{t('mfa.retry')}</button></p>}
     {status && <>
-      <p className="text-sm">{status.enabled ? t('mfa.enabled', { methods: status.methods.map((item) => t(`mfa.${item}`)).join(', ') }) : t('mfa.disabled')}</p>
+      {status.enabled ? <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3.5">
+        <p className="text-sm font-semibold text-gray-900">{t('mfa.active_methods')}</p>
+        <ul className="flex flex-wrap gap-2">{status.methods.map((item) => <li key={item} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700"><span className="h-1.5 w-1.5 rounded-full bg-green-500" aria-hidden="true" />{t(`mfa.${item}`)}</li>)}</ul>
+      </div> : <p className="text-sm text-gray-600">{t('mfa.disabled')}</p>}
       {codes.length > 0 && <div className="rounded-md border border-amber-300 bg-amber-50 p-4 space-y-3">
         <h3 className="font-semibold">{t('mfa.save_codes')}</h3><p className="text-sm">{t('mfa.codes_help')}</p>
         <ul className="space-y-1 font-mono text-sm break-all">{codes.map((item) => <li key={item}>{item}</li>)}</ul>
@@ -56,27 +59,28 @@ export default function MfaSettings() {
       </div>}
       {status.requiresMfaReauthentication ? <div className="space-y-2"><p className="text-sm text-amber-800">{t('mfa.reauth_help')}</p><button type="button" onClick={async () => { await logout(); navigate('/auth/login?returnTo=%2Fprofile') }} className="text-sm text-blue-700">{t('mfa.reauth')}</button></div> : <>
         {(!status.available && !status.enabled) ? <p className="text-sm text-gray-500">{t('mfa.unavailable')}</p> : <>
-          <label className="block text-sm">{t('mfa.password')}<input type="password" value={currentPassword} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className="mt-1 block w-full max-w-sm rounded-md border-gray-300" /></label>
+          <label className="block text-sm">{t('mfa.password')}<input type="password" value={currentPassword} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className={`${INPUT} mt-1 max-w-sm`} /></label>
           {status.googleProofAvailable && <p className="text-sm text-gray-500">{t('mfa.google_proof')}</p>}
           {!setup && <div className="flex flex-wrap gap-3">
-            {status.available && ['totp', 'email'].filter((item) => !status.methods.includes(item)).map((method) => <button type="button" key={method} disabled={busy} onClick={() => run(async () => { const { data } = await mfaAPI.enroll(method, currentPassword); setSetup(data); setRetryAt(Date.now() + (data.retryAfterSeconds || 0) * 1000); setCodes([]) })} className="rounded-md bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">{t('mfa.setup', { method: t(`mfa.${method}`) })}</button>)}
+            {status.available && ['totp', 'email'].filter((item) => !status.methods.includes(item)).map((method) => <button type="button" key={method} disabled={busy} onClick={() => run(async () => { const { data } = await mfaAPI.enroll(method, currentPassword); setSetup(data); setRetryAt(Date.now() + (data.retryAfterSeconds || 0) * 1000); setCodes([]) })} className={PRIMARY_BUTTON}>{t('mfa.setup', { method: t(`mfa.${method}`) })}</button>)}
           </div>}
-          {setup && <form onSubmit={(event) => { event.preventDefault(); run(async () => apply((await mfaAPI.confirm({ method: setup.method, challengeToken: setup.challengeToken, code })).data)) }} className="space-y-3 rounded-md bg-gray-50 p-4">
+          {setup && <form onSubmit={(event) => { event.preventDefault(); run(async () => apply((await mfaAPI.confirm({ method: setup.method, challengeToken: setup.challengeToken, code })).data)) }} className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
             <h3 className="font-medium">{t('mfa.setup', { method: t(`mfa.${setup.method}`) })}</h3>
             {setup.method === 'totp' ? <><p className="text-sm">{t('mfa.scan_help')}</p>{qr && <img src={qr} width="220" height="220" alt={t('mfa.qr_alt')} />}<p className="text-sm">{t('mfa.manual_key')}</p><code className="block break-all select-all">{setup.secret}</code></> : <p className="text-sm">{t('mfa.email_setup_help')}</p>}
-            <label className="block text-sm">{t('mfa.code')}<input value={code} onChange={(event) => setCode(event.target.value)} required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className="mt-1 block w-full max-w-sm rounded-md border-gray-300" /></label>
-            <div className="flex flex-wrap gap-3"><button type="submit" disabled={busy} className="rounded-md bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">{t('mfa.enable')}</button><button type="button" disabled={busy} onClick={() => { setSetup(null); setCode(''); setQr(''); setError('') }} className="text-sm">{t('mfa.cancel')}</button>
+            <label className="block text-sm">{t('mfa.code')}<input value={code} onChange={(event) => setCode(event.target.value)} required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" className={`${INPUT} mt-1 max-w-sm`} /></label>
+            <div className="flex flex-wrap gap-3"><button type="submit" disabled={busy} className={PRIMARY_BUTTON}>{t('mfa.enable')}</button><button type="button" disabled={busy} onClick={() => { setSetup(null); setCode(''); setQr(''); setError('') }} className="text-sm">{t('mfa.cancel')}</button>
               {setup.method === 'email' && <button type="button" disabled={busy || remaining > 0} onClick={() => run(async () => { const { data } = await mfaAPI.resendEnrollment(setup.challengeToken); setRetryAt(Date.now() + data.retryAfterSeconds * 1000) })} className="text-sm text-blue-700 disabled:text-gray-500">{remaining ? t('mfa.resend_wait', { seconds: remaining }) : t('mfa.send')}</button>}</div>
           </form>}
-          {status.enabled && !setup && <div className="border-t pt-3 space-y-3"><p className="text-sm">{t('mfa.codes_remaining', { count: status.recoveryCodesRemaining })}</p>
-            <div className="flex flex-wrap gap-4"><button type="button" disabled={busy} onClick={() => setConfirmAction('recovery')} className="text-sm text-blue-700">{t('mfa.regenerate')}</button><button type="button" disabled={busy} onClick={() => setConfirmAction('disable')} className="text-sm text-red-700">{t('mfa.disable')}</button></div>
+          {status.enabled && !setup && <div className="space-y-3 border-t border-gray-200 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-gray-600">{t('mfa.codes_remaining', { count: status.recoveryCodesRemaining })}</p>
+              <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => setConfirmAction('recovery')} className={SECONDARY_BUTTON}>{t('mfa.regenerate')}</button><button type="button" disabled={busy} onClick={() => setConfirmAction('disable')} className={DANGER_OUTLINE_BUTTON}>{t('mfa.disable')}</button></div></div>
             {confirmAction && <div className="rounded-md border p-3"><p className="text-sm">{t(`mfa.confirm_${confirmAction}`)}</p><button type="button" disabled={busy} onClick={() => run(async () => apply((await mfaAPI.change(confirmAction, currentPassword)).data))} className="mt-2 mr-4 text-sm font-semibold text-red-700">{t('mfa.confirm')}</button><button type="button" disabled={busy} onClick={() => setConfirmAction(null)} className="text-sm">{t('mfa.cancel')}</button></div>}
           </div>}
         </>}
       </>}
     </>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-  </section>
+  </ProfileCard>
 }
 
 export function MfaReminder() {

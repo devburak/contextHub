@@ -12,7 +12,7 @@ vi.mock('../lib/useApiError.js', () => {
   const describeError = (error) => error.response?.data?.error || 'unknown'
   return { useApiError: () => describeError }
 })
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key, i18n: { language: 'tr' } }) }))
 
 const TOKEN = 'a'.repeat(43)
 let container, root
@@ -97,6 +97,24 @@ describe('account deletion window', () => {
     expect(confirm.disabled).toBe(false)
     await click(confirm)
     expect(onConfirm).toHaveBeenCalledWith({ currentPassword: 'secret', confirmation: 'o@example.test', acknowledgeRestoreLoss: true })
+  })
+
+  it('asks for each notice of a plugin again when its text changed', async () => {
+    userAPI.getVerificationMethods.mockResolvedValue({ methods: ['password'], maskedEmail: 'o***@example.test' })
+    const text = { title: 'Credits', paragraphs: ['You lose 10 credits.'], acknowledgement: 'I accept.' }
+    const notice = (revision) => ({ plugin: 'wallet', revision, messages: { tr: text, en: text } })
+    const onConfirm = vi.fn()
+    await open({ onConfirm, pluginNotices: [notice('r1')] })
+    await type(document.querySelector('input[type=password]'), 'secret')
+    await type(document.querySelector('input[type=text]'), 'o@example.test')
+    const confirm = button('profile.delete_account_confirm')
+    expect(document.body.textContent).toContain('You lose 10 credits.')
+    expect(confirm.disabled).toBe(true)
+    await click(document.querySelector('input[type=checkbox]'))
+    await click(confirm)
+    expect(onConfirm).toHaveBeenCalledWith({ currentPassword: 'secret', confirmation: 'o@example.test', acknowledgedNotices: ['r1'] })
+    await open({ onConfirm, pluginNotices: [notice('r2')] })
+    expect(button('profile.delete_account_confirm').disabled).toBe(true)
   })
 
   it('points a blocked owner to the tenant list instead of asking for proof', async () => {

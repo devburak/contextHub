@@ -676,6 +676,7 @@ async function userRoutes(fastify) {
           ...accountProofService.proofBodyProperties,
           confirmation: { type: 'string', minLength: 3 },
           acknowledgeRestoreLoss: { type: 'boolean' },
+          acknowledgedNotices: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 64 } },
         },
         required: ['confirmation'],
         anyOf: accountProofService.proofBodyAnyOf,

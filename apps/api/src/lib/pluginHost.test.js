@@ -52,7 +52,7 @@ describe('plugin host', () => {
       ok: true,
       plugin: 'dummy',
       apiVersion: 1,
-      apiRevision: 14
+      apiRevision: 16
     })
     expect(result.registry.inventory()).toEqual([
       expect.objectContaining({ name: 'dummy', routePrefix: '/api/dummy' })
@@ -120,14 +120,14 @@ describe('plugin host', () => {
       code: 'PLUGIN_CORE_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ apiRevision: 15 }), {
+      validatePluginManifest(validManifest({ apiRevision: 17 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
       code: 'PLUGIN_API_VERSION_INCOMPATIBLE'
     }))
     expect(() =>
-      validatePluginManifest(validManifest({ adminApiRevision: 4 }), {
+      validatePluginManifest(validManifest({ adminApiRevision: 5 }), {
         coreVersion: '0.1.0'
       })
     ).toThrowError(expect.objectContaining({
@@ -245,7 +245,7 @@ describe('plugin host', () => {
       }
     })
 
-    expect(context.revision).toBe(14)
+    expect(context.revision).toBe(16)
     expect(Object.isFrozen(context.sources)).toBe(true)
     expect(context.sources).toEqual({
       getContentSnapshot: expect.any(Function),
@@ -279,6 +279,17 @@ describe('plugin host', () => {
 
     expect(Object.keys(createExtensionApi({ manifest, logger: {} }).ownerNotices)).toEqual(['send'])
     expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('ownerNotices')
+  })
+
+  it('gives the account facades only to a plugin that declares them', async () => {
+    const { createExtensionApi } = await import('./extensionApi.js')
+    const manifest = validatePluginManifest(validManifest({ capabilities: ['user.deletion.review'], apiRevision: 15 }), { coreVersion: '0.1.0' })
+    const plain = validatePluginManifest(validManifest(), { coreVersion: '0.1.0' })
+    expect(Object.keys(createExtensionApi({ manifest, logger: {} }).accountDeletion)).toEqual(['register'])
+    expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('accountDeletion')
+    const notifies = validatePluginManifest(validManifest({ capabilities: ['user.notify'], apiRevision: 16 }), { coreVersion: '0.1.0' })
+    expect(Object.keys(createExtensionApi({ manifest: notifies, logger: {} }).userNotices)).toEqual(['send'])
+    expect(createExtensionApi({ manifest: plain, logger: {} })).not.toHaveProperty('userNotices')
   })
 
   it('lets a plugin edit menus only together with sessions', () => {

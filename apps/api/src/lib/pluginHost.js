@@ -31,7 +31,9 @@ const SUPPORTED_CAPABILITIES = Object.freeze([
   'tenant.site-tokens.manage',
   'tenant.owners.notify',
   'tenant.menus.edit',
-  'user.sessions.read'
+  'user.sessions.read',
+  'user.deletion.review',
+  'user.notify'
 ]);
 
 class PluginHostError extends Error {
