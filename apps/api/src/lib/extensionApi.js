@@ -13,6 +13,7 @@ const { createExtensionSecretsFacade } = require('./extensionSecretsFacade');
 const { createExtensionRestoreFacade } = require('./extensionRestoreFacade');
 const { createExtensionIndexingFacade } = require('./extensionIndexingFacade');
 const { createExtensionApiTokenFacade } = require('./extensionApiTokenFacade');
+const { accountDeletionRegistry } = require('./extensionAccountDeletion');
 const { createExtensionOwnerNoticeFacade } = require('./extensionOwnerNoticeFacade');
 
 class ExtensionApiError extends Error {
@@ -219,6 +220,9 @@ function createExtensionApi(options) {
   }
   if (manifest.capabilities.includes('tenant.owners.notify')) {
     extension.ownerNotices = options.ownerNotices || createExtensionOwnerNoticeFacade();
+  }
+  if (manifest.capabilities.includes('user.deletion.review')) {
+    extension.accountDeletion = options.accountDeletion || accountDeletionRegistry.facade(manifest.name);
   }
   // Only the API process serves sessions and what depends on them.
   if (options.sessions) extension.sessions = options.sessions;

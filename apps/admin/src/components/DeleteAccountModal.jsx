@@ -13,17 +13,20 @@ export default function DeleteAccountModal({
   ownedTenants = [],
   accountTransfers = [],
   restorableTenants = [],
+  pluginNotices = [],
   error = '',
   confirmationValue = ''
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const hasOwnedTenants = ownedTenants.length > 0
   const [proof, setProof] = useState(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [confirmation, setConfirmation] = useState('')
+  const [accepted, setAccepted] = useState([])
   const losesRestore = restorableTenants.length > 0
   const canConfirm = Boolean(proof)
     && (!losesRestore || acknowledged)
+    && pluginNotices.every(({ revision }) => accepted.includes(revision))
     && confirmation.trim().toLowerCase() === confirmationValue.trim().toLowerCase()
 
   useEffect(() => {
@@ -31,6 +34,7 @@ export default function DeleteAccountModal({
       setProof(null)
       setAcknowledged(false)
       setConfirmation('')
+      setAccepted([])
     }
   }, [isOpen])
 
@@ -165,6 +169,27 @@ export default function DeleteAccountModal({
                             </div>
                           )}
 
+                          {pluginNotices.map(({ plugin, revision, messages }) => {
+                            const text = messages[i18n.language?.startsWith('en') ? 'en' : 'tr']
+                            return (
+                              <div key={plugin} className="rounded-md border border-yellow-200 bg-yellow-50 p-4 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200">
+                                <h4 className="font-semibold">{text.title}</h4>
+                                {text.paragraphs.map((paragraph, index) => <p key={index} className="mt-2">{paragraph}</p>)}
+                                <label className="mt-3 flex items-start gap-2 font-medium">
+                                  <input
+                                    type="checkbox"
+                                    checked={accepted.includes(revision)}
+                                    onChange={(event) => setAccepted((current) => (event.target.checked
+                                      ? [...current, revision]
+                                      : current.filter((item) => item !== revision)))}
+                                    className="mt-0.5 rounded border-gray-300"
+                                  />
+                                  <span>{text.acknowledgement}</span>
+                                </label>
+                              </div>
+                            )
+                          })}
+
                           <div className="space-y-3">
                             <IdentityProof action="account-delete" onChange={setProof} />
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
@@ -201,7 +226,8 @@ export default function DeleteAccountModal({
                         onClick={() => onConfirm({
                           ...proof,
                           confirmation,
-                          ...(losesRestore ? { acknowledgeRestoreLoss: true } : {})
+                          ...(losesRestore ? { acknowledgeRestoreLoss: true } : {}),
+                          ...(pluginNotices.length ? { acknowledgedNotices: pluginNotices.map(({ revision }) => revision) } : {})
                         })}
                         disabled={isDeleting || !canConfirm}
                       >

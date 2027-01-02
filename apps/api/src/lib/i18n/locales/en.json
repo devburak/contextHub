@@ -113,6 +113,8 @@
   "ResponseHardDeleteFailed": "The form response could not be permanently deleted.",
   "ResponseListFailed": "Form responses could not be listed.",
   "ResponseNotFound": "Form response not found.",
+  "AccountDeletionCheckUnavailable": "What you would lose with your account cannot be checked right now. Try again shortly.",
+  "AccountDeletionNoticeNotAcknowledged": "What you would lose with your account changed or was not accepted. Read the notice and accept it again.",
   "RestoreLossNotAcknowledged": "Confirm that you will lose the right to restore your deleted tenants.",
   "RoleCreationFailed": "The role could not be created.",
   "RoleDeleteFailed": "The role could not be deleted.",

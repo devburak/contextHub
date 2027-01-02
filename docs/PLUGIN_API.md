@@ -20,7 +20,7 @@ cakismasinda process fail-fast durur.
 Guncel public extension contract'i:
 
 - API version: `1`
-- API revision: `14`
+- API revision: `15`
 - Admin API version/revision: `1/3`
 - Domain event schema version: `1`
 
@@ -74,6 +74,7 @@ Context dondurulmus, dar ve versioned bir yuzeydir:
   apiTokens, // only with tenant.api-tokens.issue
   sessions, // only with user.sessions.read, only in the API process
   siteTokens, // only with tenant.site-tokens.manage, only in the API process
+  accountDeletion, // only with user.deletion.review
   ownerNotices, // only with tenant.owners.notify
   menus, // only with tenant.menus.edit, only in the API process
   log,
@@ -298,6 +299,22 @@ await context.menus.create({ session, tenantId, permission, name, location, item
 - `copyOf` verilirse `items` icindeki kimlikler o menununkilerdir ve yeni menuye kopyalanir.
 - Hatalarin `code` alani `EXTENSION_MENU_` ile baslar: `INVALID`, `FORBIDDEN`, `NOT_FOUND`,
   `CHANGED`, `READ_ONLY`.
+
+API revision 15, `user.deletion.review` capability'si ile `context.accountDeletion` facade'ini
+ekler. Kisi hesabini silmeden once plugin, hesapla birlikte neyin kaybedilecegini soyler:
+
+```js
+context.accountDeletion.register(async ({ userId }) => null | {
+  tr: { title, paragraphs: ['...'], acknowledgement: 'Kaybedecegimi anladim.' },
+  en: { title, paragraphs: ['...'], acknowledgement: 'I understand.' },
+})
+```
+
+- `null` donerse uyari gosterilmez. Donen metin hesap silme penceresinde kendi onay kutusuyla
+  cikar ve onaylanmadan hesap silinmez. Kontrolu API de yapar.
+- Onay gorulen metne baglidir. Metin bu arada degistiyse kisi yeni metni gorur ve yeniden onaylar.
+- Fonksiyon hata verirse hesap silinmez, kisi sonra yeniden dener.
+- Hesap silinince plugin'in kendi kayitlarina dokunulmaz.
 
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel

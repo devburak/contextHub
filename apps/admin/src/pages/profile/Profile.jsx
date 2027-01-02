@@ -166,6 +166,9 @@ export default function Profile() {
     } catch (error) {
       // Pencere açık kalır: kapanırsa gönderilmiş e-posta kodu boşa gider.
       setDeletionError(describeError(error, 'profile.delete_account_error'))
+      // What would be lost changed while the window was open: show it again.
+      const pluginNotices = error.response?.data?.details?.pluginNotices
+      if (pluginNotices) setDeletionPreflight((current) => ({ ...current, pluginNotices }))
       setIsDeleting(false)
     }
   }
@@ -864,6 +867,7 @@ export default function Profile() {
         ownedTenants={deletionPreflight?.blockingTenants || []}
         accountTransfers={deletionPreflight?.accountTransfers || []}
         restorableTenants={deletionPreflight?.restorableTenants || []}
+        pluginNotices={deletionPreflight?.pluginNotices || []}
         error={deletionError}
         confirmationValue={deletionPreflight?.confirmation || profile?.email || ''}
       />
