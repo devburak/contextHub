@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiClient } from '../../lib/api.js'
@@ -20,26 +20,23 @@ import {
   BADGE, DANGER_BUTTON, DANGER_OUTLINE_BUTTON, INPUT, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON,
   ProfileCard, ProfileDialog
 } from '../../components/profile/ProfileUi.jsx'
+import { adminPluginProfileTabs } from '../../plugins/registry.jsx'
 import { PASSWORD_MIN_LENGTH } from '../../lib/passwordPolicy.js'
 
-const TABS = [
-  { id: 'general', label: 'profile.tab_general', Icon: UserIcon },
-  { id: 'security', label: 'profile.security', Icon: ShieldCheckIcon },
-  { id: 'memberships', label: 'profile.memberships', Icon: BuildingOffice2Icon }
-]
 const VISIBLE_PERMISSIONS = 8
 
 // #two-factor, paneldeki 2FA hatırlatmasının bağlantısıdır; Güvenlik sekmesini açar.
-function tabIndexFromHash(hash) {
-  const id = hash.replace('#', '')
-  return Math.max(0, TABS.findIndex((tab) => tab.id === (id === 'two-factor' ? 'security' : id)))
+// Dış sayfadan dönüşler sekmeyi ?tab= ile seçer; sonraki seçimler # ile tutulur.
+function selectedTabIndex(tabs, { hash, search }) {
+  const id = hash.replace('#', '') || new URLSearchParams(search).get('tab')
+  return Math.max(0, tabs.findIndex((tab) => tab.id === (id === 'two-factor' ? 'security' : id)))
 }
 
 export default function Profile() {
   const toast = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const describeError = useApiError()
   const { user, updateUserProfile, roleMeta, permissions, logout, logoutAll, memberships, activeMembership, activeTenantId } = useAuth()
   const location = useLocation()
@@ -106,6 +103,24 @@ export default function Profile() {
       setShowChangePasswordModal(true)
     }
   }, [location.search, user?.mustChangePassword])
+
+  const pluginTabQueries = useQueries({
+    queries: adminPluginProfileTabs.map((tab) => ({
+      queryKey: ['profile-tab', tab.id, user?.id],
+      queryFn: async () => (await tab.load()) ?? null,
+      enabled: Boolean(user?.id),
+      retry: false
+    }))
+  })
+  const pluginTabs = adminPluginProfileTabs
+    .map((tab, index) => ({ ...tab, name: tab.label(i18n.language), data: pluginTabQueries[index].data, reload: pluginTabQueries[index].refetch }))
+    .filter((tab) => tab.data != null)
+  const tabs = [
+    { id: 'general', name: t('profile.tab_general'), Icon: UserIcon },
+    { id: 'security', name: t('profile.security'), Icon: ShieldCheckIcon },
+    ...pluginTabs,
+    { id: 'memberships', name: t('profile.memberships'), Icon: BuildingOffice2Icon }
+  ]
 
   const profile = data?.user
   const currentMembership = data?.currentMembership
@@ -335,7 +350,7 @@ export default function Profile() {
 
   // Sekme adreste yalnız # ile tutulur: sorgu değişirse zorunlu şifre penceresi yeniden açılır.
   const selectTab = (index) => {
-    navigate({ search: location.search, hash: TABS[index].id }, { replace: true })
+    navigate({ search: location.search, hash: tabs[index].id }, { replace: true })
     if (window.scrollY > 0) window.scrollTo({ top: 0 })
   }
 
@@ -354,7 +369,7 @@ export default function Profile() {
 
   return (
     <div className="-mx-4 first:-mt-10 sm:-mx-6 lg:-mx-8">
-      <Tab.Group selectedIndex={tabIndexFromHash(location.hash)} onChange={selectTab}>
+      <Tab.Group selectedIndex={selectedTabIndex(tabs, location)} onChange={selectTab}>
         <header className="sticky top-16 z-30 border-b border-gray-200 bg-white">
           <div className="mx-auto max-w-5xl px-4 pt-3.5 sm:px-6">
             <div className="flex items-center gap-3 pb-3">
@@ -372,17 +387,28 @@ export default function Profile() {
                 </div>
                 <p className="mt-0.5 truncate text-sm text-gray-500">{person.email}</p>
               </div>
+              {pluginTabs.filter((tab) => tab.Summary).map(({ id, name, Summary, data: tabData }) => (
+                <button
+                  key={id}
+                  type="button"
+                  title={name}
+                  onClick={() => selectTab(tabs.findIndex((tab) => tab.id === id))}
+                  className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  <Summary data={tabData} language={i18n.language} />
+                </button>
+              ))}
             </div>
             <Tab.List aria-label={t('profile.title')} className="-mb-px flex overflow-x-auto whitespace-nowrap">
-              {TABS.map(({ id, label, Icon }) => (
+              {tabs.map(({ id, name, Icon }) => (
                 <Tab
                   key={id}
                   className={({ selected }) => `inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors focus:outline-none focus-visible:bg-blue-50 ${
                     selected ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500 hover:text-gray-900'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {t(label)}
+                  {Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  {name}
                   {id === 'memberships' && data && (
                     <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-medium leading-none text-gray-600">{allMemberships.length}</span>
                   )}
@@ -498,6 +524,12 @@ export default function Profile() {
                 </div>
               </div>
             </Tab.Panel>
+
+            {pluginTabs.map(({ id, Content, data: tabData, reload }) => (
+              <Tab.Panel key={id} unmount={false} className="focus:outline-none">
+                <Content data={tabData} reload={reload} user={person} memberships={memberships || []} language={i18n.language} />
+              </Tab.Panel>
+            ))}
 
             <Tab.Panel unmount={false} className="focus:outline-none">
               <div className="grid items-start gap-5 lg:grid-cols-3">
