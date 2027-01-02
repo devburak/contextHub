@@ -35,6 +35,23 @@ test('discovers hosted Admin plugins from commercial manifests', () => {
     assert.equal(result.entry, entry);
     assert.deepEqual(result.plugins, ['semantic-search', 'tenant-backup']);
     assert.deepEqual(result.requiredPlugins, ['semantic-search', 'tenant-backup']);
+
+    mkdirSync(join(commercialRoot, 'plugins/sites'));
+    writeFileSync(
+      join(commercialRoot, 'plugins/sites/plugin.manifest.json'),
+      JSON.stringify({ name: 'sites', entrypoints: { admin: './admin/src/index.jsx' } }),
+    );
+    const env = { CTXHUB_REQUIRED_PLUGINS: 'sites' };
+    for (const url of [undefined, 'sites.example.test', 'http://sites.example.test', 'https://user:secret@sites.example.test']) {
+      assert.throws(
+        () => resolveHostedAdminBuild({ coreRoot, env: { ...env, VITE_CTXHUB_SITES_URL: url } }),
+        /VITE_CTXHUB_SITES_URL/,
+      );
+    }
+    for (const url of ['https://sites.example.test', 'http://localhost:4320']) {
+      const build = resolveHostedAdminBuild({ coreRoot, env: { ...env, VITE_CTXHUB_SITES_URL: url } });
+      assert.ok(build.plugins.includes('sites'));
+    }
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
