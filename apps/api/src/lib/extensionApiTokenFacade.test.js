@@ -14,7 +14,7 @@ describe('extension API token facade', () => {
     create = vi.fn(async () => ({ apiToken: { _id: 'token-1', expiresAt: new Date(0) }, token: 'ctx_value' }))
     sync = vi.fn(async () => {})
     remove = vi.fn(async () => {})
-    facade = createExtensionApiTokenFacade({ create, sync, remove })
+    facade = createExtensionApiTokenFacade({ create, sync, remove, knownPermissions: () => ['studio.view'] })
   })
 
   it('issues a token for the tenant and user of the session', async () => {
@@ -40,6 +40,17 @@ describe('extension API token facade', () => {
   ])('refuses %o', async (change) => {
     await expect(facade.issue(ownerRequest, { ...input, ...change })).rejects.toMatchObject({ code: 'EXTENSION_API_TOKEN_INVALID' })
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('gives a token only permissions of installed plugins, and none unasked', async () => {
+    await facade.issue(ownerRequest, { ...input, permissions: ['studio.view'] })
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ permissions: ['studio.view'] }))
+    await facade.issue(ownerRequest, input)
+    expect(create.mock.lastCall[0]).not.toHaveProperty('permissions')
+    for (const permissions of [['users:manage'], ['studio.view', 'missing.view'], 'studio.view']) {
+      await expect(facade.issue(ownerRequest, { ...input, permissions })).rejects.toMatchObject({ code: 'EXTENSION_API_TOKEN_INVALID' })
+    }
+    expect(facade.grantable(['studio.view', 'missing.view'])).toEqual(['studio.view'])
   })
 
   it('leaves no token behind when it could not be made usable', async () => {

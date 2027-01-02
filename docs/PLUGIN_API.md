@@ -327,6 +327,22 @@ const { delivered } = await context.userNotices.send({ userId, messages: { tr, e
 `messages`, `context.ownerNotices` ile aynidir. Plugin adresi gormez. Hesap aktif degilse
 `delivered: false` doner. Gonderim hatasi plugin'e iletilir, yeniden denemek plugin'in isidir.
 
+API revision 17, bir API token'ina plugin izinlerinin adiyla verilmesini ve o token'in
+plugin'in kendi sunucusuna tasinmasini ekler:
+
+```js
+context.apiTokens.grantable(['studio.view'])          // yuklu plugin'lerin izinleri
+await context.apiTokens.issue(request, { ..., permissions: ['studio.view'] })
+
+app.get('/open-token', { preHandler: context.sessions.tokenGuard }, async (request) =>
+  context.sessions.openToken(request))                // null | { reference, tenantId }
+```
+
+`openToken`, token'a plugin'in hicbir izni adiyla verilmemisse `null` doner; rolunden gelen
+izin sayilmaz. `reference` birkac dakika gecerlidir ve yalniz `sessions.read` kabul eder.
+`read` her cagrida token'i ve onu olusturan kisinin guncel rolunu denetler: yalniz token'in
+tenant'i ve ikisinde de bulunan izinler doner, token silinince `null` doner.
+
 Admin API revision 3, community fallback'li `virtual:ctxhub-plugins` girisini,
 plugin page/menu kaydina ek olarak tenant tab, content-search ve content-editor panel
 katkilarini ve bunlarin fail-fast kontrolunu ekler. Hosted composition
